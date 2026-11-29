@@ -139,6 +139,17 @@ import {
   INK_SEVERANCE_MIN_RESONANCE,
   INK_SEVERANCE_COOLDOWN,
 } from './unwritten.js';
+import {
+  ASHFALL_ROOMS,
+  ASHFALL_ENEMY_INFO,
+  ASHFALL_BOSS_INFO,
+  bossForAshfallRoom,
+} from './ashfall.js';
+import {
+  STORE_PAID_CLASSES,
+  STORE_PAID_CONSUMABLES,
+  storeItemAccess,
+} from './store.js';
 
 export const WEAPON_ELEMENTS = {
   sword: 'physical', pike: 'physical', bow: 'physical', greataxe: 'physical', twinblades: 'wind',
@@ -630,6 +641,7 @@ export const CHARACTERS = {
   },
 };
 Object.assign(CHARACTERS, ECLIPSE_CLASSES);
+export const ALL_SELECTABLE_CLASSES = { ...CHARACTERS, ...STORE_PAID_CLASSES };
 
 export const DEFAULT_APPEARANCE = { race: 'human', skin: '#c98f6a', outfit: '#6d2323', armor: 'medieval' };
 
@@ -1177,12 +1189,15 @@ export const ROOMS = [
     hint: 'The Sporebound menumbuhkan tubuhnya dari altar. Awan spora menutup setiap arah.',
   },
 ];
-SHOP_ITEMS.push(...ECLIPSE_SHOP_ITEMS);
+SHOP_ITEMS.push(...ECLIPSE_SHOP_ITEMS, ...STORE_PAID_CONSUMABLES);
+for (const item of [...ECLIPSE_SHOP_ITEMS, ...STORE_PAID_CONSUMABLES]) {
+  SHOP_ITEM_BY_ID[item.id] = item;
+}
 
 // Legacy rooms stay exactly as they were so old saves, map layout and tests keep
 // their meaning. The campaign is a second set of rooms appended at indices 14+.
-export const ALL_ROOMS = [...ROOMS, ...EXPANSION_ROOMS, ...ATLAS_ROOMS, ...COURT_ROOMS, ...FAIRY_ROOMS, ...FALLEN_ROOMS, ...CRUSADE_ROOMS, ...ASTRAL_ROOMS, ...ECLIPSE_ROOMS, ...GODFALL_ROOMS, ...CISTERN_ROOMS, ...LANTERN_ROOMS, ...FRONTIER_ROOMS, ...OVERDRIVE_ROOMS, ...RIFT_ROOMS, ...UNWRITTEN_ROOMS];
-export const ALL_ENEMY_INFO = { ...ENEMY_INFO, ...EXPANSION_ENEMY_INFO, ...ATLAS_ENEMY_INFO, ...COURT_ENEMY_INFO, ...FAIRY_ENEMY_INFO, ...FALLEN_ENEMY_INFO, ...CRUSADE_ENEMY_INFO, ...ASTRAL_ENEMY_INFO, ...ECLIPSE_ENEMY_INFO, ...CISTERN_ENEMY_INFO, ...LANTERN_ENEMY_INFO, ...FRONTIER_ENEMY_INFO, ...FRONTIER_ELITE_INFO, ...OVERDRIVE_ENEMY_INFO, ...RIFT_ENEMY_INFO, ...UNWRITTEN_ENEMY_INFO };
+export const ALL_ROOMS = [...ROOMS, ...EXPANSION_ROOMS, ...ATLAS_ROOMS, ...COURT_ROOMS, ...FAIRY_ROOMS, ...FALLEN_ROOMS, ...CRUSADE_ROOMS, ...ASTRAL_ROOMS, ...ECLIPSE_ROOMS, ...GODFALL_ROOMS, ...CISTERN_ROOMS, ...LANTERN_ROOMS, ...FRONTIER_ROOMS, ...OVERDRIVE_ROOMS, ...RIFT_ROOMS, ...UNWRITTEN_ROOMS, ...ASHFALL_ROOMS];
+export const ALL_ENEMY_INFO = { ...ENEMY_INFO, ...EXPANSION_ENEMY_INFO, ...ATLAS_ENEMY_INFO, ...COURT_ENEMY_INFO, ...FAIRY_ENEMY_INFO, ...FALLEN_ENEMY_INFO, ...CRUSADE_ENEMY_INFO, ...ASTRAL_ENEMY_INFO, ...ECLIPSE_ENEMY_INFO, ...CISTERN_ENEMY_INFO, ...LANTERN_ENEMY_INFO, ...FRONTIER_ENEMY_INFO, ...FRONTIER_ELITE_INFO, ...OVERDRIVE_ENEMY_INFO, ...RIFT_ENEMY_INFO, ...UNWRITTEN_ENEMY_INFO, ...ASHFALL_ENEMY_INFO };
 
 const BOSS_INFO = {
   warden: {
@@ -1354,7 +1369,7 @@ const BOSS_INFO = {
   },
 };
 
-export const ALL_BOSS_INFO = { ...BOSS_INFO, ...EXPANSION_BOSS_INFO, ...ATLAS_BOSS_INFO, ...COURT_BOSS_INFO, ...PACK_BOSS_INFO, ...FAIRY_BOSS_INFO, ...FALLEN_BOSS_INFO, ...CRUSADE_BOSS_INFO, ...ASTRAL_BOSS_INFO, ...ECLIPSE_BOSS_INFO, ...GODFALL_BOSS_INFO, ...CISTERN_BOSS_INFO, ...LANTERN_BOSS_INFO, ...FRONTIER_BOSS_INFO, ...OVERDRIVE_BOSS_INFO, ...RIFT_BOSS_INFO, ...UNWRITTEN_BOSS_INFO };
+export const ALL_BOSS_INFO = { ...BOSS_INFO, ...EXPANSION_BOSS_INFO, ...ATLAS_BOSS_INFO, ...COURT_BOSS_INFO, ...PACK_BOSS_INFO, ...FAIRY_BOSS_INFO, ...FALLEN_BOSS_INFO, ...CRUSADE_BOSS_INFO, ...ASTRAL_BOSS_INFO, ...ECLIPSE_BOSS_INFO, ...GODFALL_BOSS_INFO, ...CISTERN_BOSS_INFO, ...LANTERN_BOSS_INFO, ...FRONTIER_BOSS_INFO, ...OVERDRIVE_BOSS_INFO, ...RIFT_BOSS_INFO, ...UNWRITTEN_BOSS_INFO, ...ASHFALL_BOSS_INFO };
 export const EXPANSION_BOSS_IDS = Object.keys(EXPANSION_BOSS_INFO);
 
 export const CODEX = {
@@ -1661,7 +1676,7 @@ export class AshenGame {
 
   // ── characters ───────────────────────────────────────────────────────────
   applyCharacter(id) {
-    const character = CHARACTERS[id] || CHARACTERS.sera;
+    const character = CHARACTERS[id] || STORE_PAID_CLASSES[id] || CHARACTERS.sera;
     const p = this.player;
     // Base stats are reset here, so previously applied skill deltas must be
     // cleared too; the shell re-applies them right after this call.
@@ -1808,8 +1823,9 @@ export class AshenGame {
 
     for (const def of room.enemies) this.spawnEnemy(def);
 
-    if (room.boss && !this.bossDefeated[index]) {
-      this.spawnBoss(room.boss);
+    const bossKind = room.ashfall ? bossForAshfallRoom(index, this.ashfallFaction || 'crusade') : room.boss;
+    if (bossKind && !this.bossDefeated[index]) {
+      this.spawnBoss(bossKind);
     }
     this.emit({ type: 'roomEnter', room: index, name: room.name, subtitle: room.subtitle });
     if (room.condition) {
@@ -3755,6 +3771,31 @@ export class AshenGame {
       p.hp = Math.min(p.maxHp, p.hp + 50);
       p.flasks = Math.min(p.maxFlasks, p.flasks + 1);
       this.burst(p.x + p.w / 2, p.y + p.h / 2, 22, '#8fd98a', 180);
+    } else if (id === 'elixir_sovereign') {
+      p.hp = Math.min(p.maxHp, p.hp + 75);
+      p.invuln = Math.max(p.invuln, 2.5);
+      this.gainResonance(20, 'elixir');
+      this.burst(p.x + p.w / 2, p.y + p.h / 2, 24, '#ffd78a', 200);
+    } else if (id === 'vial_ashfall') {
+      p.damageBuff = 1.5;
+      p.damageBuffTimer = 30;
+      this.gainResonance(15, 'vial');
+      this.burst(p.x + p.w / 2, p.y + p.h / 2, 24, '#ff7048', 210);
+    } else if (id === 'draught_immortal') {
+      p.invuln = Math.max(p.invuln, 5.0);
+      p.hp = Math.min(p.maxHp, p.hp + 60);
+      this.burst(p.x + p.w / 2, p.y + p.h / 2, 26, '#9ee6ff', 220);
+    } else if (id === 'edict_executioner') {
+      for (const e of this.enemies) {
+        if (e.dead) continue;
+        if (e.veil) e.veil = false;
+        this.hurtEnemy(e, { dmg: 90, knock: 220, name: 'edict_executioner' }, sign(e.x - p.x) || 1);
+      }
+      if (this.boss && !this.boss.dying) {
+        this.hurtBoss(90 * p.damageMult * (p.damageBuff || 1), 160, p.facing, true, 'astral');
+      }
+      this.shake = Math.max(this.shake, 0.45);
+      this.burst(p.x + p.w / 2, p.y + p.h / 2, 30, '#ff5268', 260);
     }
 
     this.emit({ type: 'itemUse', id: item.id, name: item.name });
@@ -3787,9 +3828,15 @@ export class AshenGame {
     return Math.abs(pcx - mcx) < 110 && Math.abs(p.y + p.h - (m.y + m.h)) < 150;
   }
 
-  buyShopItem(id) {
+  buyShopItem(id, progress = null) {
     const item = SHOP_ITEMS.find((x) => x.id === id);
     if (!item) return { ok: false, reason: 'Barang tidak ditemukan.' };
+    if (item.paid || progress) {
+      const access = storeItemAccess(id, progress || {});
+      if (!access.unlocked) {
+        return { ok: false, reason: access.reason };
+      }
+    }
     const p = this.player;
     if (this.ash < item.cost) return { ok: false, reason: 'Abu tidak cukup.' };
     if (item.type === 'weapon' && p.weapons.includes(item.id)) {

@@ -8,6 +8,7 @@ import { COURT_ZONES } from './court.js';
 import { FAIRY_ZONE } from './fairy.js';
 import { RIFT_ZONE } from './rift.js';
 import { UNWRITTEN_ZONE } from './unwritten.js';
+import { ASHFALL_ZONE } from './ashfall.js';
 
 export const ZONES = {
   ashen: {
@@ -215,6 +216,18 @@ ZONES[UNWRITTEN_ZONE.id] = {
   bossMusic: UNWRITTEN_ZONE.bossMusic,
   particle: UNWRITTEN_ZONE.particle,
   palette: { ...UNWRITTEN_ZONE.palette },
+};
+
+ZONES[ASHFALL_ZONE.id] = {
+  id: ASHFALL_ZONE.id,
+  name: ASHFALL_ZONE.name,
+  subtitle: ASHFALL_ZONE.localName,
+  color: ASHFALL_ZONE.color,
+  mapColor: ASHFALL_ZONE.color,
+  music: ASHFALL_ZONE.music,
+  bossMusic: ASHFALL_ZONE.bossMusic,
+  particle: ASHFALL_ZONE.particle,
+  palette: { ...ASHFALL_ZONE.palette },
 };
 
 export const ZONE_IDS = Object.keys(ZONES);

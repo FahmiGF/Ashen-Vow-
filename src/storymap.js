@@ -167,6 +167,27 @@ export const STORY_ARCS = [
     note: 'Menjatuhkan The Devilish Scum membuka Jahitan Akhir dan menutup Arc IV.',
   },
   {
+    id: 'ashfall',
+    kind: 'main',
+    numeral: 'ARC V',
+    title: 'THE ASHFALL ACCORD',
+    subtitle: 'Perang diplomatik dua kubu — The Treaty-Breaker.',
+    color: '#d97b4a',
+    era: 'v0.46.0',
+    scope: '20 ruang · 931–950',
+    chapters: 4,
+    bosses: 5,
+    summary:
+      'Di antara Perang Salib dan Yang Terjatuh, Perjanjian Gugur Abu memaksa pilihan faksi yang mengganti bos di Jembatan Perjanjian (Ser Varga vs Seraph Lune) sebelum berhadapan dengan The Treaty-Breaker dalam 5 fase.',
+    beats: [
+      'Ashen Border, Treaty Bridge, Cinder Embassy, dan Hall of Broken Oaths (ruang 931–950).',
+      'Pilihan Faksi (Crusade Accord vs Fallen Compact) mengubah bonus tempur dan lawan di Wilayah II.',
+      'The Treaty-Breaker memimpin 5 fase pertempuran terakhir menuju Sovereign Store.',
+    ],
+    cast: ['Accord Herald', 'Ser Varga', 'Seraph Lune', 'Ash Diplomat', 'The Treaty-Breaker'],
+    note: 'Menutup Arc V membuka Sovereign Class puncak Chronos Monarch di Store.',
+  },
+  {
     id: 'astral',
     kind: 'main',
     numeral: 'ARC VI',

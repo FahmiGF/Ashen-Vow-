@@ -69,6 +69,14 @@ export const CREDIT_ARCS = [
     line: 'The Devilish Scum tumbang. Kedua kenyataan kembali bernapas.',
   },
   {
+    id: 'ashfall',
+    numeral: 'ARC V',
+    title: 'THE ASHFALL ACCORD',
+    subtitle: 'Di antara dua sumpah yang bertikai.',
+    bosses: { ashfall: ['ashfall_treaty_breaker'] },
+    line: 'The Treaty-Breaker gugur. Perjanjian abu akhirnya ditebus.',
+  },
+  {
     id: 'astral',
     numeral: 'ARC VI',
     title: 'THE ASTRAL DOMINION',

@@ -39,8 +39,8 @@ test('cistern rooms are contiguous and appended after every existing arc', () =>
   assert.equal(CISTERN_HALL_COUNT, 4);
   CISTERN_ROOMS.forEach((room, i) => assert.equal(room.id, CISTERN_ROOM_START + i));
   assert.equal(roomById(661).name.startsWith('Godfall'), true, 'the previous last room is untouched');
-  assert.equal(ALL_ROOMS.length, 931, 'BAB X, Frontiers, Overdrive, Arc IV Rift and Unwritten Expanse append after the cistern');
-  assert.equal(ALL_ROOMS.at(-1).id, 930, 'Unwritten Expanse closes the table');
+  assert.equal(ALL_ROOMS.length, 951, 'BAB X, Frontiers, Overdrive, Arc IV, Unwritten Expanse and Arc V Ashfall Accord append after the cistern');
+  assert.equal(ALL_ROOMS.at(-1).id, 950, 'Arc V Ashfall Accord closes the table');
   assert.equal(roomById(668).cistern, true, 'the cistern block itself is untouched');
   for (const room of CISTERN_ROOMS) {
     assert.equal(room.zone, 'cistern');

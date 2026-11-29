@@ -1,6 +1,6 @@
 # Phase 4 PRD — Through the Rift (v0.44.0+)
 
-> Status: **v0.44.0 SHIPPED** (Arc IV — The Rift) · **v0.45.0 SHIPPED** (The Unwritten Expanse + Oath Sigils) · **v0.46.0 NEXT** (Arc V — The Ashfall Accord)
+> Status: **v0.44.0 SHIPPED** (Arc IV — The Rift) · **v0.45.0 SHIPPED** (The Unwritten Expanse) · **v0.46.0 SHIPPED** (Arc V — The Ashfall Accord + Sovereign Store MTX + Difficulty Rebalance) · **v0.47.0 NEXT** (Masterplan P2–P3 Perf & Arc VII)
 
 ## 1. Shipped in v0.44.0 (Update XXXIV)
 
@@ -31,5 +31,5 @@
 | --- | --- | --- | --- |
 | **v0.44.0 · Arc IV — The Rift** | Phase 4.1 | **SHIPPED** | 27 rooms (`874–900`), 6 bosses ending on The Devilish Scum, Dual-Reality Fracture `[F]`, Oath Resonance meter, Story Map & Credits wired, Chrome smoke + Node tests green. |
 | **v0.45.0 · The Unwritten Expanse** | Phase 4.2 | **SHIPPED** | 30 expedition rooms (`901–930`) across 3 chapters, 6 `unwritten_*` enemies, 4 bosses ending on **The Blank Author**, 4 Resonance-linked **Oath Sigils**, and **Ink Severance `[G]`**. |
-| **v0.46.0 · Arc V — The Ashfall Accord** | Phase 4.3 | **NEXT / PLANNED** | Resolve the reserved `Arc V` slot in `MASTERPLAN` & Story Map with faction diplomacy/betrayal encounters and dual-stance weapon switching. |
-| **v0.47.0 · Masterplan P2–P3 Perf & Audio** | Phase 5 | **PLANNED** | Further startup bundle splitting (`≤900 KB` cold JS target), 30-minute memory soak verification, and 4-player co-op bandwidth profiling. |
+| **v0.46.0 · Arc V — The Ashfall Accord** | Phase 4.3 | **SHIPPED** | 20 rooms (`931–950`), 6 `ashfall_*` enemies, 5 bosses ending on **The Treaty-Breaker**, Crusade/Fallen Faction Choice, **Sovereign Store (`♛` MTX)** for 4 **Paid Classes** & 4 **High-Quality Consumables** gated by boss/stage achievements (`Requirements not found`), and rebalanced Story/Easy/Normal/Hard/Nightmare/Abyssal difficulty curve. |
+| **v0.47.0 · Masterplan P2–P3 Perf & Audio** | Phase 5 | **NEXT / PLANNED** | Further startup bundle splitting (`≤900 KB` cold JS target), 30-minute memory soak verification, and 4-player co-op bandwidth profiling + Arc VII (*The Hollow Meridian*). |

@@ -13,6 +13,7 @@ import {
   BOSS_INFO,
   CODEX,
   CHARACTERS,
+  ALL_SELECTABLE_CLASSES,
   RACES,
   OUTFITS,
   SKIN_TONES,
@@ -740,6 +741,31 @@ import {
   unwrittenSummary,
 } from './unwritten.js';
 import {
+  ASHFALL_ROOM_START,
+  ASHFALL_ROOM_COUNT,
+  ASHFALL_FACTIONS,
+  ASHFALL_REGIONS,
+  ASHFALL_BOSS_INFO,
+  defaultAshfallProgress,
+  sanitizeAshfallProgress,
+  ashfallUnlocked,
+  recordAshfallRoom,
+  recordAshfallBoss,
+  ashfallSummary,
+} from './ashfall.js';
+import {
+  STORE_CROWN_PACKS,
+  STORE_PAID_CLASSES,
+  STORE_PAID_CONSUMABLES,
+  UNLOCK_REQUIREMENTS,
+  defaultStoreProgress,
+  sanitizeStoreProgress,
+  storeItemAccess,
+  topUpCrowns,
+  buyStoreItem,
+  storeSummary,
+} from './store.js';
+import {
   LABYRINTH_VERSION,
   LABYRINTH_NAME,
   LABYRINTH_MODES,
@@ -1381,6 +1407,9 @@ function defaultProgress() {
     godfall: defaultGodfallProgress(),
     guild: defaultGuildState(),
     awakening: defaultAwakeningProgress(),
+    store: defaultStoreProgress(),
+    ashfall: defaultAshfallProgress(),
+    bossDefeated: {},
     stageTimes: {},
   };
 }
@@ -1473,6 +1502,9 @@ function loadProgress() {
       godfall: sanitizeGodfallProgress(parsed.godfall),
       guild: sanitizeGuildState(parsed.guild),
       awakening: sanitizeAwakeningProgress(parsed.awakening, Object.keys(CHARACTERS)),
+      store: sanitizeStoreProgress(parsed.store),
+      ashfall: sanitizeAshfallProgress(parsed.ashfall),
+      bossDefeated: parsed.bossDefeated && typeof parsed.bossDefeated === 'object' ? { ...parsed.bossDefeated } : {},
       stageTimes: sanitizeStageTimes(parsed.stageTimes),
     };
   } catch {
@@ -4643,6 +4675,10 @@ function updateMenuProgress() {
   const unwrittenButton = $('btn-unwritten-menu');
   if (unwrittenButton) {
     unwrittenButton.classList.toggle('hidden', !unwrittenUnlocked(progress));
+  }
+  const ashfallButton = $('btn-ashfall-menu');
+  if (ashfallButton) {
+    ashfallButton.classList.toggle('hidden', !ashfallUnlocked(progress));
   }
 }
 
@@ -8225,6 +8261,10 @@ function retryRun() {
     startUnwrittenRoom(Math.max(UNWRITTEN_ROOM_START, game.roomIndex || UNWRITTEN_ROOM_START));
     return;
   }
+  if (activeRunKind === 'ashfall') {
+    startAshfallRoom(Math.max(ASHFALL_ROOM_START, game.roomIndex || ASHFALL_ROOM_START));
+    return;
+  }
   if (activeRunKind === 'pack' && activePackIndex >= 0) {
     startPackRun(activePackIndex);
     return;
@@ -11627,15 +11667,21 @@ function buildCharacterScreen() {
   const roster = $('char-roster');
   if (!roster) return;
 
-  roster.innerHTML = Object.values(CHARACTERS)
-    .map(
-      (c) => `
-      <button class="char-card${c.id === character.characterId ? ' active' : ''}" type="button" data-char="${c.id}" aria-pressed="${c.id === character.characterId}">
+  roster.innerHTML = Object.values(ALL_SELECTABLE_CLASSES)
+    .map((c) => {
+      const access = storeItemAccess(c.id, progress);
+      const badge = c.paid ? `<span class="store-badge-paid">PAID ${c.priceCrowns}♛</span>` : '';
+      const lockLine = !access.unlocked
+        ? `<small class="store-req-missing">${access.reason}</small>`
+        : '';
+      return `
+      <button class="char-card${c.id === character.characterId ? ' active' : ''}${!access.unlocked ? ' locked' : ''}" type="button" data-char="${c.id}" aria-pressed="${c.id === character.characterId}" title="${esc(access.requirementLabel || '')}">
         <span class="char-glyph" aria-hidden="true">${c.glyph}</span>
-        <strong>${c.name}</strong>
+        <strong>${c.name}${badge}</strong>
         <em>${c.title}</em>
-      </button>`,
-    )
+        ${lockLine}
+      </button>`;
+    })
     .join('');
 
   $('char-races').innerHTML = Object.values(RACES)
@@ -11664,7 +11710,7 @@ function buildCharacterScreen() {
       <button class="char-swatch${color === character.outfit ? ' active' : ''}" type="button" data-outfit="${color}" aria-label="Warna pakaian ${i + 1}" aria-pressed="${color === character.outfit}" style="--sw:${color}"></button>`,
   ).join('');
 
-  const c = CHARACTERS[character.characterId] || CHARACTERS.sera;
+  const c = ALL_SELECTABLE_CLASSES[character.characterId] || CHARACTERS.sera;
   $('char-name').textContent = c.name;
   $('char-title').textContent = c.title;
   $('char-desc').textContent = c.desc;
@@ -11689,8 +11735,15 @@ function buildCharacterScreen() {
   roster.querySelectorAll('[data-char]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const id = btn.dataset.char;
-      const picked = CHARACTERS[id];
+      const picked = ALL_SELECTABLE_CLASSES[id];
       if (!picked) return;
+      const access = storeItemAccess(id, progress);
+      if (!access.unlocked) {
+        showToast(access.reason === 'Requirements not found'
+          ? `Requirements not found · ${access.requirementLabel}`
+          : `${picked.name}: ${access.reason} di Sovereign Store.`, 2400);
+        return;
+      }
       setCharacter({
         characterId: id,
         race: picked.appearance.race,
@@ -13565,7 +13618,7 @@ window.addEventListener('keydown', (e) => {
     return;
   }
 
-  if (menuView === 'trials' || menuView === 'puzzle' || menuView === 'moba' || menuView === 'wavedefense' || menuView === 'pirates') {
+  if (menuView === 'trials' || menuView === 'puzzle' || menuView === 'moba' || menuView === 'wavedefense' || menuView === 'pirates' || menuView === 'rift' || menuView === 'unwritten' || menuView === 'ashfall' || menuView === 'store') {
     if (e.code === 'Escape' || e.code === 'Backspace') showMenu();
     return;
   }
@@ -15467,6 +15520,10 @@ $('rift-badge')?.addEventListener('click', () => {
 });
 $('btn-unwritten-menu')?.addEventListener('click', () => showUnwrittenScreen());
 $('btn-unwritten-back')?.addEventListener('click', () => showMenu());
+$('btn-ashfall-menu')?.addEventListener('click', () => showAshfallScreen());
+$('btn-ashfall-back')?.addEventListener('click', () => showMenu());
+$('btn-store-menu')?.addEventListener('click', () => showStoreScreen());
+$('btn-store-back')?.addEventListener('click', () => showMenu());
 $('sigil-badge')?.addEventListener('click', () => {
   if (started && menuView === 'none' && game.state === 'playing') {
     const res = game.inkSeverance();
@@ -16117,6 +16174,10 @@ const SHOP_ICONS = {
   ritual_ward: '☩',
   ritual_ember: '✺',
   ritual_mend: '❈',
+  elixir_sovereign: '♛',
+  vial_ashfall: '🔥',
+  draught_immortal: '⛨',
+  edict_executioner: '⚖',
 };
 
 const SHOP_TYPE_LABEL = {
@@ -16130,6 +16191,16 @@ const SHOP_TYPE_LABEL = {
 
 function shopItemState(item) {
   const p = game.player;
+  if (item.paid) {
+    const access = storeItemAccess(item.id, progress);
+    if (!access.unlocked) {
+      return {
+        disabled: true,
+        label: access.reason === 'Requirements not found' ? 'Requirements not found' : `PAID · STORE ${access.priceCrowns}♛`,
+        note: `${access.reason} — ${access.requirementLabel}`,
+      };
+    }
+  }
   if (item.type === 'weapon' && p.weapons.includes(item.id)) {
     return { disabled: true, label: 'DIMILIKI', note: 'Tekan X untuk berganti senjata.', owned: true };
   }
@@ -16209,7 +16280,7 @@ function closeShop() {
 
 function buyShopItem(id) {
   if (!shopOpen) return;
-  const result = game.buyShopItem(id);
+  const result = game.buyShopItem(id, progress);
   if (!result.ok) {
     showToast(result.reason, 1800);
     return;
@@ -16336,6 +16407,8 @@ function syncScreens() {
   $('crusade-clear-screen')?.classList.toggle('hidden', !(crusadeClearOpen && started));
   $('rift-screen')?.classList.toggle('hidden', menuView !== 'rift' || covered);
   $('unwritten-screen')?.classList.toggle('hidden', menuView !== 'unwritten' || covered);
+  $('ashfall-screen')?.classList.toggle('hidden', menuView !== 'ashfall' || covered);
+  $('store-screen')?.classList.toggle('hidden', menuView !== 'store' || covered);
   $('speedrun-screen')?.classList.toggle('hidden', menuView !== 'speedrun' || covered);
   $('editor-screen')?.classList.toggle('hidden', menuView !== 'editor' || covered);
   $('fishing-screen')?.classList.toggle('hidden', menuView !== 'fishing' || covered);
@@ -16688,7 +16761,13 @@ function toggleAiDebug() {
 function drainEvents() {
   if (!game.events.length) return;    const events = game.events.splice(0, game.events.length);
     for (const ev of events) {
-      if (ev.type === 'bossDown' && activeRunKind !== 'custom') maybeCreditScene(ev);
+      if (ev.type === 'bossDown' && activeRunKind !== 'custom') {
+        maybeCreditScene(ev);
+        if (!progress.bossDefeated || typeof progress.bossDefeated !== 'object') progress.bossDefeated = {};
+        if (ev.kind) progress.bossDefeated[ev.kind] = true;
+        progress.store = sanitizeStoreProgress(progress.store);
+        progress.store.crowns += 25;
+      }
       if (ev.type === 'playerHurt') handlePlayerHurt(ev);
       if (ev.type === 'spiritDown') {
         hunterReward(hunterState, ev.marks, Date.now());
@@ -16949,6 +17028,20 @@ function drainEvents() {
             3000,
           );
         }
+      } else if (activeRunKind === 'ashfall') {
+        if (ev.type === 'gatePass') {
+          progress.ashfall = recordAshfallRoom(progress.ashfall, ev.from);
+          saveProgress();
+        } else if (ev.type === 'bossDown') {
+          progress.ashfall = recordAshfallBoss(progress.ashfall, ev.kind);
+          saveProgress();
+          showToast(
+            ev.kind === 'ashfall_treaty_breaker'
+              ? 'THE TREATY-BREAKER GUGUR — Arc V: The Ashfall Accord selesai!'
+              : `⚖ Bos Perjanjian gugur: ${ev.name}`,
+            3000,
+          );
+        }
       } else if (activeRunKind === 'eclipse') {
         if (ev.type === 'gatePass') {
           const room = ECLIPSE_ROOM_BY_ID[ev.from];
@@ -17113,10 +17206,13 @@ function desiredTrack() {
   if (menuView === 'crusade') return 'cinderworks';
   if (menuView === 'rift') return 'rift';
   if (menuView === 'unwritten') return 'unwritten';
+  if (menuView === 'ashfall') return 'ashfall';
+  if (menuView === 'store') return 'menu';
   if (menuView === 'eclipse') return 'forgotten';
   if (started && !spectating && menuView === 'none') {
     if (activeRunKind === 'rift') return game.boss && game.state === 'playing' ? 'riftBoss' : 'rift';
     if (activeRunKind === 'unwritten') return game.boss && game.state === 'playing' ? 'unwrittenBoss' : 'unwritten';
+    if (activeRunKind === 'ashfall') return game.boss && game.state === 'playing' ? 'ashfallBoss' : 'ashfall';
     if ((activeRunKind === 'eclipse' || activeRunKind === 'raid') && game.room) return game.boss && game.state === 'playing' ? 'bossJudge' : (game.room.music || 'forgotten');
     if (activeRunKind === 'godfall' && game.room) return game.boss && game.state === 'playing' ? 'bossJudge' : (game.room.music || 'lastvigil');
     if (game.state === 'victory') {
@@ -18829,8 +18925,277 @@ function showUnwrittenScreen() {
   syncScreens();
 }
 
+function startAshfallRoom(roomIndex = ASHFALL_ROOM_START) {
+  const target = clamp(Math.floor(Number(roomIndex) || ASHFALL_ROOM_START), ASHFALL_ROOM_START, ASHFALL_ROOM_START + ASHFALL_ROOM_COUNT - 1);
+  if (typeof trailerActive !== 'undefined' && trailerActive) closeTrailer();
+  cancelPrologue();
+  closeDialogue(true);
+  started = true;
+  paused = false;
+  shopOpen = false;
+  mapOpen = false;
+  codexOpen = false;
+  inventoryOpen = false;
+  settingsOpen = false;
+  spectating = false;
+  spectateGame = null;
+  activeRunKind = 'ashfall';
+  menuView = 'none';
+  progress.ashfall = sanitizeAshfallProgress(progress.ashfall);
+  progress.ashfall.unlocked = true;
+  const faction = ASHFALL_FACTIONS[progress.ashfall.faction] || ASHFALL_FACTIONS.crusade;
+  game.reset();
+  game.state = 'playing';
+  game.ashfallFaction = faction.id;
+  game.loadRoom(target);
+  if (faction.damageMult && faction.damageMult !== 1) game.player.damageMult *= faction.damageMult;
+  if (faction.hpBonus) {
+    game.player.maxHp += faction.hpBonus;
+    game.player.hp += faction.hpBonus;
+  }
+  clearHeldKeys();
+  syncScreens();
+  updateHud();
+}
+
+function buildAshfallScreen() {
+  progress.ashfall = sanitizeAshfallProgress(progress.ashfall);
+  const summary = ashfallSummary(progress);
+  const sumEl = $('ashfall-summary');
+  if (sumEl) {
+    sumEl.innerHTML = [
+      ['RUANG', `${summary.rooms}/${summary.totalRooms}`],
+      ['BOS', `${summary.bosses}/${summary.totalBosses}`],
+      ['FAKSI', (ASHFALL_FACTIONS[summary.faction]?.localName || summary.faction).toUpperCase()],
+    ]
+      .map(([label, value]) => `<div class="crusade-stat"><span>${label}</span><strong>${value}</strong></div>`)
+      .join('');
+  }
+  const facWrap = $('ashfall-factions');
+  if (facWrap) {
+    facWrap.innerHTML = Object.values(ASHFALL_FACTIONS).map((fac) => {
+      const active = progress.ashfall.faction === fac.id;
+      return `<article class="crusade-card ${active ? 'earned' : ''}">
+        <strong>${fac.glyph} ${esc(fac.name)}</strong>
+        <em>${active ? 'FAKSI AKTIF' : esc(fac.localName)}</em>
+        <p>${esc(fac.bonusLabel)}</p>
+        ${!active ? `<button type="button" class="btn btn-ghost" data-ashfall-faction="${fac.id}">PILIH FAKSI</button>` : ''}
+      </article>`;
+    }).join('');
+    facWrap.querySelectorAll('[data-ashfall-faction]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        progress.ashfall.faction = btn.dataset.ashfallFaction;
+        saveProgress();
+        buildAshfallScreen();
+      });
+    });
+  }
+  const body = $('ashfall-body');
+  if (body) {
+    body.innerHTML = `<div class="crusade-grid">${ASHFALL_REGIONS.map((region) => {
+      const bossKey = region.order === 2 ? ASHFALL_FACTIONS[progress.ashfall.faction]?.region2Boss || region.boss : region.boss;
+      const boss = ASHFALL_BOSS_INFO[bossKey];
+      const bossDown = !!progress.ashfall.bosses[bossKey];
+      return `<article class="crusade-card ${bossDown ? 'earned' : ''}">
+        <strong>${region.glyph} ${esc(region.name)}</strong>
+        <em>${bossDown ? 'DITAKLUKKAN' : `RUANG ${region.roomStart}–${region.roomEnd}`}</em>
+        <p>${esc(region.gimmick)}</p>
+        <p class="crusade-card-meta">Bos: ${esc(boss?.name || bossKey)}</p>
+        <button type="button" class="btn btn-primary" data-ashfall-start="${region.roomStart}">MASUK WILAYAH ${region.order}</button>
+      </article>`;
+    }).join('')}</div>`;
+    body.querySelectorAll('[data-ashfall-start]').forEach((btn) => {
+      btn.addEventListener('click', () => startAshfallRoom(Number(btn.dataset.ashfallStart)));
+    });
+  }
+}
+
+function showAshfallScreen() {
+  cancelPrologue();
+  started = false;
+  paused = false;
+  shopOpen = false;
+  mapOpen = false;
+  codexOpen = false;
+  inventoryOpen = false;
+  settingsOpen = false;
+  closeDialogue(true);
+  spectating = false;
+  spectateGame = null;
+  menuView = 'ashfall';
+  game.reset();
+  clearHeldKeys();
+  buildAshfallScreen();
+  syncScreens();
+}
+
+function buildStoreScreen() {
+  progress.store = sanitizeStoreProgress(progress.store);
+  const crownsEl = $('store-crowns');
+  if (crownsEl) crownsEl.textContent = String(progress.store.crowns);
+
+  const packsEl = $('store-packs');
+  if (packsEl) {
+    packsEl.innerHTML = STORE_CROWN_PACKS.map((pack) => `
+      <article class="crusade-card">
+        <strong>♛ ${esc(pack.name)}</strong>
+        <em>${esc(pack.tag)} · ${esc(pack.priceLabel)}</em>
+        <p>${esc(pack.desc)}</p>
+        <button type="button" class="btn btn-primary" data-store-pack="${pack.id}">TOP UP +${pack.crowns} ♛ (${esc(pack.priceLabel)})</button>
+      </article>`).join('');
+    packsEl.querySelectorAll('[data-store-pack]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const res = topUpCrowns(progress, btn.dataset.storePack);
+        if (res.ok) {
+          progress.store = res.store;
+          saveProgress();
+          buildStoreScreen();
+          showToast(`♛ +${res.pack.crowns} Ash Crowns ditambahkan (Simulasi MTX ${res.pack.priceLabel})`, 2200);
+        }
+      });
+    });
+  }
+
+  const classesEl = $('store-classes');
+  if (classesEl) {
+    classesEl.innerHTML = Object.values(STORE_PAID_CLASSES).map((c) => {
+      const access = storeItemAccess(c.id, progress);
+      const statusText = access.owned
+        ? 'DIMILIKI · PAID'
+        : access.reason === 'Requirements not found'
+          ? 'Requirements not found'
+          : `PAID · ${c.priceCrowns} ♛`;
+      return `<article class="crusade-card ${access.owned ? 'earned' : ''}">
+        <strong>${c.glyph} ${esc(c.name)} <span class="store-badge-paid">PAID</span></strong>
+        <em class="${access.reason === 'Requirements not found' ? 'store-req-missing' : ''}">${esc(statusText)}</em>
+        <p>${esc(c.desc)}</p>
+        <p class="crusade-card-meta">Syarat: ${esc(access.requirementLabel)}</p>
+        ${
+          access.owned
+            ? `<button type="button" class="btn btn-ghost" disabled>SUDAH DIMILIKI</button>`
+            : access.reason === 'Requirements not found'
+              ? `<button type="button" class="btn btn-ghost store-req-missing" data-store-buy="${c.id}" disabled>Requirements not found</button>`
+              : `<button type="button" class="btn btn-primary" data-store-buy="${c.id}">BAYAR ${c.priceCrowns} ♛</button>`
+        }
+      </article>`;
+    }).join('');
+    classesEl.querySelectorAll('[data-store-buy]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const res = buyStoreItem(progress, btn.dataset.storeBuy);
+        if (!res.ok) {
+          showToast(res.reason, 2200);
+          return;
+        }
+        progress.store = res.store;
+        saveProgress();
+        buildStoreScreen();
+        showToast(`♛ ${res.item.name} dibuka via Sovereign Store!`, 2400);
+      });
+    });
+  }
+
+  const consEl = $('store-consumables');
+  if (consEl) {
+    consEl.innerHTML = STORE_PAID_CONSUMABLES.map((c) => {
+      const access = storeItemAccess(c.id, progress);
+      const statusText = access.owned
+        ? 'DIMILIKI · TERSEDIA DI WARUNG'
+        : access.reason === 'Requirements not found'
+          ? 'Requirements not found'
+          : `PAID · ${c.priceCrowns} ♛`;
+      return `<article class="crusade-card ${access.owned ? 'earned' : ''}">
+        <strong>${c.glyph} ${esc(c.name)} <span class="store-badge-paid">PAID</span></strong>
+        <em class="${access.reason === 'Requirements not found' ? 'store-req-missing' : ''}">${esc(statusText)}</em>
+        <p>${esc(c.desc)}</p>
+        <p class="crusade-card-meta">Syarat: ${esc(access.requirementLabel)}</p>
+        ${
+          access.owned
+            ? `<button type="button" class="btn btn-ghost" disabled>TERBUKA DI WARUNG</button>`
+            : access.reason === 'Requirements not found'
+              ? `<button type="button" class="btn btn-ghost store-req-missing" data-store-buy="${c.id}" disabled>Requirements not found</button>`
+              : `<button type="button" class="btn btn-primary" data-store-buy="${c.id}">BAYAR ${c.priceCrowns} ♛</button>`
+        }
+      </article>`;
+    }).join('');
+    consEl.querySelectorAll('[data-store-buy]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const res = buyStoreItem(progress, btn.dataset.storeBuy);
+        if (!res.ok) {
+          showToast(res.reason, 2200);
+          return;
+        }
+        progress.store = res.store;
+        saveProgress();
+        buildStoreScreen();
+        showToast(`♛ ${res.item.name} dibuka untuk Warung Abu!`, 2400);
+      });
+    });
+  }
+}
+
+function showStoreScreen() {
+  cancelPrologue();
+  started = false;
+  paused = false;
+  shopOpen = false;
+  mapOpen = false;
+  codexOpen = false;
+  inventoryOpen = false;
+  settingsOpen = false;
+  closeDialogue(true);
+  spectating = false;
+  spectateGame = null;
+  menuView = 'store';
+  game.reset();
+  clearHeldKeys();
+  buildStoreScreen();
+  syncScreens();
+}
+
 // ── debug hooks (used by automated smoke tests) ─────────────────────────
 window.__ashen = {
+  get store() {
+    return {
+      ...storeSummary(progress),
+      state: sanitizeStoreProgress(progress.store),
+    };
+  },
+  storeTopUp(packId = 'pack_pouch') {
+    const res = topUpCrowns(progress, packId);
+    if (res.ok) {
+      progress.store = res.store;
+      saveProgress();
+      if (menuView === 'store') buildStoreScreen();
+    }
+    return res;
+  },
+  storeBuy(itemId) {
+    const res = buyStoreItem(progress, itemId);
+    if (res.ok) {
+      progress.store = res.store;
+      saveProgress();
+      if (menuView === 'store') buildStoreScreen();
+    }
+    return res;
+  },
+  showStoreScreen,
+  get ashfall() {
+    return {
+      ...ashfallSummary(progress),
+      roomIndex: game.roomIndex,
+      faction: game.ashfallFaction || progress.ashfall?.faction || 'crusade',
+    };
+  },
+  ashfallStart(roomIndex = ASHFALL_ROOM_START) {
+    startAshfallRoom(roomIndex);
+    return { ok: true, room: game.roomIndex };
+  },
+  ashfallSetFaction(factionId = 'crusade') {
+    progress.ashfall = sanitizeAshfallProgress(progress.ashfall);
+    if (ASHFALL_FACTIONS[factionId]) progress.ashfall.faction = factionId;
+    saveProgress();
+    return { ok: true, faction: progress.ashfall.faction };
+  },
   get unwritten() {
     return {
       ...unwrittenSummary(progress),

@@ -1315,7 +1315,7 @@ test('tonic, smoke, and whetstone apply their consumable effects', () => {
 });
 
 test('the Warung Abu catalogue includes sigils, rituals, and the expanded consumables', () => {
-  assert.equal(SHOP_ITEMS.length, 25);
+  assert.equal(SHOP_ITEMS.length, 29);
   for (const type of ['weapon', 'sigil', 'ritual', 'consumable', 'ammo', 'flask']) {
     assert.ok(SHOP_ITEMS.some((item) => item.type === type), `catalogue is missing ${type}`);
   }

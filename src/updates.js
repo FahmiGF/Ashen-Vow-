@@ -7,6 +7,24 @@ export { GAME_VERSION };
 
 export const UPDATE_LOG = [
   {
+    version: '0.46.0',
+    date: '29 November 2026',
+    title: 'UPDATE XXXVI — ARC V: THE ASHFALL ACCORD, SOVEREIGN STORE & DIFFICULTY REBALANCE',
+    tag: '20 RUANG BARU (931–950) · 5 BOS · PILIHAN FAKSI · SOVEREIGN STORE (♛ MTX) · PAID CLASSES & KONSUMABEL · REQUIREMENTS NOT FOUND · PENYEIMBANGAN KESULITAN',
+    summary:
+      'Fase 4.3 merilis Arc V: The Ashfall Accord (20 ruang 931–950, 5 bos dengan pilihan faksi Crusade vs Fallen), Sovereign Store berbasis microtransaction Ash Crowns (♛) untuk membuka 4 Paid Class dan 4 konsumabel berkualitas tinggi lengkap dengan gerbang syarat bos/stage ("Requirements not found" jika belum dicapai), serta penyeimbangan ulang kurva Story, Easy, Normal, Hard, Nightmare, dan Abyssal.',
+    highlights: [
+      'Arc V — The Ashfall Accord (Ruang 931–950): empat wilayah lima tahap (Ashen Border, Treaty Bridge, Cinder Embassy, Hall of Broken Oaths), 6 musuh ashfall_*, dan 5 bos multi-fase sampai The Treaty-Breaker (5 fase, victory) — membawa total game ke 951 ruang, 151 bos, dan 386 tipe musuh.',
+      'Pilihan Faksi Diplomatik (Crusade Accord vs Fallen Compact): memilih faksi di hub Arc V memberi bonus +12% damage atau +15 Max HP dan menentukan bos lawan di Treaty Bridge (Ser Varga atau Seraph Lune).',
+      'Sovereign Store & Microtransaction (src/store.js): sistem dompet Ash Crowns (♛) dengan 3 paket top-up simulasi + bonus ♛ dari mengalahkan bos, membuka 4 Paid Sovereign Class (Aurelia Sovereign, Maelor Harbinger, Veyra Inquisitor, Chronos Monarch) dan 4 konsumabel Paid berkualitas tinggi (Elixir of the Sovereign, Ashfall Fury Vial, Immortal Accord Draught, Executioner’s Edict).',
+      'Gerbang Syarat Bos & Stage (Requirements not found): setiap kelas dan konsumabel memiliki syarat pencapaian bos/stage; jika belum dipenuhi, Store, Pilihan Karakter, dan Warung Abu menampilkan pesan "Requirements not found" dan memblokir pembelian/pemakaian.',
+      'Penyeimbangan Ulang Kesulitan (src/difficulty.js & src/expansion.js): Story dan Easy dikalibrasi ulang lebih bersahabat (Easy enemyDmg 0.62×, enemyHp 0.76×, pemulihan 1.45×), Normal diperhalus (bossHP/bossDmg 0.96×), sedangkan Hard/Nightmare/Abyssal menaikkan hadiah serta tekanan akhir.',
+    ],
+    fixes: [
+      'Tombol Escape sekarang keluar dengan bersih dari layar Rift, Unwritten Expanse, Ashfall Accord, dan Sovereign Store ke menu utama.',
+    ],
+  },
+  {
     version: '0.45.0',
     date: '28 November 2026',
     title: 'UPDATE XXXV — THE UNWRITTEN EXPANSE, OATH SIGILS & INK SEVERANCE [G]',

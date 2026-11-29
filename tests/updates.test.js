@@ -256,12 +256,12 @@ test('Update XV remains documented after the Unwritten Wing expansion', () => {
   }
 });
 
-test('the latest update documents The Unwritten Expanse, Oath Sigils & Ink Severance [G]', () => {
+test('the latest update documents Arc V Ashfall Accord, Sovereign Store MTX & Difficulty Rebalance', () => {
   const latest = LATEST_UPDATE;
-  assert.equal(latest.version, '0.45.0');
+  assert.equal(latest.version, '0.46.0');
   assert.equal(latest.version, GAME_VERSION);
   const text = [latest.title, latest.summary, ...latest.highlights, ...(latest.fixes || [])].join(' ');
-  for (const pattern of [/Unwritten Expanse/i, /901–930/, /The Blank Author/i, /\[G\]/, /Oath Sigil/i, /Ink Severance/i, /931/]) {
+  for (const pattern of [/Ashfall Accord/i, /931–950/, /The Treaty-Breaker/i, /Sovereign Store/i, /Paid Class/i, /Requirements not found/i, /951/, /151/]) {
     assert.match(text, pattern);
   }
 });

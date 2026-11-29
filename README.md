@@ -1,4 +1,12 @@
-# Ashen Vow — v0.45.0
+# Ashen Vow — v0.46.0
+
+## v0.46.0 — Update XXXVI: Arc V: The Ashfall Accord, Sovereign Store (MTX) & Difficulty Rebalance
+
+**Arc V: The Ashfall Accord** (`src/ashfall.js`) adds **20 diplomatic war rooms (`931–950`)**, **6 `ashfall_*` enemies**, and **5 bosses** (`ALL_ROOMS = 951`, `ALL_BOSS_INFO = 151`, `ALL_ENEMY_INFO = 386`) alongside the **Sovereign Store** (`src/store.js`) and a full **Difficulty Rebalance** (`src/difficulty.js`):
+
+- **Arc V Faction Choice**: Choose *Crusade Accord* (+12% DMG, battles **Seraph Lune**) or *Fallen Compact* (+15 HP, battles **Ser Varga**) before challenging 5-phase **The Treaty-Breaker** at Room 950.
+- **Sovereign Store & Microtransactions (`♛`)**: Top up simulated **Ash Crowns (`♛`)** (or earn crowns from boss kills) to unlock **4 Paid Sovereign Classes** and **4 High-Quality Paid Consumables**. Every gated class and consumable checks concrete boss/stage requirements — showing **`Requirements not found`** and blocking unlock until earned.
+- **Difficulty Rebalance**: Smoothed **Story** / **Easy** (`enemyDamage 0.62×`, `enemyHp 0.76×`, `recovery 1.45×`) and **Normal** (`bossHp/bossDamage 0.96×`), while sharpening **Hard / Nightmare / Abyssal** rewards up to `1.75×`.
 
 ## v0.45.0 — Update XXXV: The Unwritten Expanse, Oath Sigils & Ink Severance [G]
 
