@@ -1,11 +1,12 @@
 {
   "name": "ashen-vow",
-  "version": "0.46.0",
+  "version": "0.47.0",
   "private": true,
   "type": "module",
-  "description": "Ashen Vow v0.46.0 - Update XXXVI: Arc V The Ashfall Accord (20 rooms 931-950, 5 bosses, Faction Choice), Sovereign Store (Microtransaction Ash Crowns, Paid Classes & High-Quality Consumables with boss/stage Requirements), and Difficulty Rebalance",
+  "description": "Ashen Vow v0.47.0 - Update XXXVII: Blender 5.3.0 3D Production Pipeline (10 Rigged/Animated Character & Boss GLBs, 20 Rigged/Animated Wave Defense Towers + EEVEE Renders, 16 Campaign/Arc/Mode 3D Diorama Backdrops)",
   "scripts": {
     "start": "node server.js",
+    "host": "node server.js --host",
     "test": "node --test tests/*.test.js",
     "smoke:browser": "node tools/browser-smoke.mjs",
     "smoke:lab": "node tools/lab-smoke.mjs",
@@ -28,6 +29,8 @@
     "smoke:rift": "node tools/rift-smoke.mjs",
     "smoke:unwritten": "node tools/unwritten-smoke.mjs",
     "smoke:ashfall": "node tools/ashfall-smoke.mjs",
+    "smoke:blender": "node tools/blender-smoke.mjs",
+    "assets:blender": "node tools/blender-build.mjs",
     "smoke:fallen": "node tools/fallen-smoke.mjs",
     "audit:gadgets": "node tools/gadget-audit.mjs",
     "smoke:crusade": "node tools/crusade-smoke.mjs",

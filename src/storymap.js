@@ -5,9 +5,15 @@
 // to the current arc — can be read without starting a run.
 //
 // Arc numerals follow the canonical campaign numbering used by the credit
-// scenes (Arc I, II, III, VI, VIII, IX, X) plus Arc XI for The Lanternwake.
-// Arc IV exists only as a locked teaser; Arc V and Arc VII are unused numbers
-// reserved by MASTERPLAN.md. Side sagas carry no numeral on purpose.
+// scenes (Arc I, II, III, IV, V, VI, VIII, IX, X) plus Arc XI for The
+// Lanternwake. Arc IV (The Rift) and Arc V (The Ashfall Accord) are playable
+// since v0.44.0 / v0.46.0; Arc VII is still an unused number reserved by
+// MASTERPLAN.md. Side sagas carry no numeral on purpose.
+//
+// Each arc also carries a guardian roster. Guardians are real bosses from the
+// campaign tables, tagged with a role (final / story / optional / mini /
+// secret) and a procedural glyph, so the map can draw boss icons without any
+// image assets.
 
 export const STORY_CURRENT_ID = 'arc11';
 
@@ -142,7 +148,7 @@ export const STORY_ARCS = [
       'The Giant Paladin Templar Knight gugur dalam tiga fase; celah di langit terbuka.',
     ],
     cast: ['Marshal Aurion', 'Lady Vesperine', 'Warden Ophelion', 'The Giant Paladin Templar Knight'],
-    note: 'Kemenangannya membuka celah menuju Arc IV — The Rift — yang masih terkunci.',
+    note: 'Kemenangannya membuka celah menuju Arc IV — The Rift — yang kini bisa dimainkan.',
   },
   {
     id: 'rift',
@@ -360,9 +366,165 @@ export const STORY_ARCS = [
       'Empat fase, 1.180 HP, dan satu syarat: Cistern harus sudah dibuka sebelum nyala ini muncul.',
     ],
     cast: ['Orsella, The Wickbearer', 'Wick Moth', 'Lantern Wisp', 'Taper Hound'],
-    note: 'Titik cerita paling jauh saat ini (v0.41.0). Arc XII — The Last Vow — baru rencana di MASTERPLAN.md.',
+    note: 'Titik cerita paling jauh saat ini (v0.47.0). Arc IV dan Arc V kini playable di antara Arc III dan Arc VI; Arc XII — The Last Vow — baru rencana di MASTERPLAN.md.',
   },
 ];
+
+// ── Guardian icons ─────────────────────────────────────────────────────────
+// Every arc features a handful of its real bosses. `role` drives the legend:
+//   final    — the arc's closing encounter (one per arc)
+//   story    — required guardian on the critical path
+//   optional — side boss that opens endings, relics or secrets
+//   mini     — small keeper of a single room or key
+//   secret   — hidden behind a special condition
+// `source` marks bosses that live in their own mode save (veil / eternal)
+// instead of the shared campaign boss table.
+
+export const STORY_GUARDIAN_ROLES = {
+  final: { label: 'BOSS AKHIR', tone: '#e06a4a', glyph: 'crown', hint: 'Penutup arc — mengunci akhiran cerita.' },
+  story: { label: 'PENJAGA UTAMA', tone: '#e0a94a', glyph: 'shield', hint: 'Bos wajib yang membuka jalan ke bos berikutnya.' },
+  optional: { label: 'OPSIONAL', tone: '#8fb8d8', glyph: 'star', hint: 'Tidak wajib; membuka akhiran, relik, atau hadiah.' },
+  mini: { label: 'MINI-BOSS', tone: '#a09380', glyph: 'blade', hint: 'Penjaga kecil satu ruang atau satu kunci.' },
+  secret: { label: 'RAHASIA', tone: '#b07ad8', glyph: 'void', hint: 'Tersembunyi di balik syarat khusus.' },
+};
+
+export const STORY_GLYPHS = {
+  crown: { label: 'Mahkota', body: '<path d="M4 18h16"/><path d="M5 18l-1-9 5 4 3-7 3 7 5-4-1 9"/>' },
+  wyrm: { label: 'Naga', body: '<path d="M3 17c4 0 5-3 8-3s4 3 7 3"/><path d="M7 10c2-4 7-4 9 0"/><path d="M17 5l2 2-2 2"/>' },
+  choir: { label: 'Koor', body: '<path d="M6 18V9"/><path d="M11 18V5"/><path d="M16 18v-6"/><path d="M4 20h16"/>' },
+  blade: { label: 'Bilah', body: '<path d="M6 18L18 6"/><path d="M14 4h6v6"/><path d="M4 20l4-4"/>' },
+  shield: { label: 'Perisai', body: '<path d="M12 3l7 3v6c0 4-4 7-7 9-3-2-7-5-7-9V6z"/><path d="M12 8v6"/>' },
+  eye: { label: 'Mata', body: '<path d="M2 12s4-6 10-6 10 6 10 6-4 6-10 6S2 12 2 12z"/><circle cx="12" cy="12" r="2.5"/>' },
+  star: { label: 'Bintang', body: '<path d="M12 3l2.7 5.7 6.3.9-4.5 4.4 1 6.2-5.5-3-5.5 3 1-6.2L3 9.6l6.3-.9z"/>' },
+  leaf: { label: 'Akar', body: '<path d="M20 4C10 4 4 9 4 16c0 2 1 3 3 3 7 0 13-6 13-15z"/><path d="M4 19c3-6 7-9 12-11"/>' },
+  wave: { label: 'Pasang', body: '<path d="M2 8c3-3 5 3 8 0s5 3 8 0"/><path d="M2 14c3-3 5 3 8 0s5 3 8 0"/><path d="M2 20c3-3 5 3 8 0s5 3 8 0"/>' },
+  gear: { label: 'Roda Gigi', body: '<circle cx="12" cy="12" r="3.4"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.2 5.2l2.1 2.1M16.7 16.7l2.1 2.1M18.8 5.2l-2.1 2.1M7.3 16.7l-2.1 2.1"/>' },
+  mask: { label: 'Topeng', body: '<path d="M4 6c3-2 5 1 8 1s5-3 8-1v6c0 5-8 9-8 9s-8-4-8-9z"/><path d="M8 10h2M14 10h2M9 15c2 1 4 1 6 0"/>' },
+  quill: { label: 'Pena', body: '<path d="M20 4c-6 1-11 5-13 10l-2 6 6-2c5-2 8-6 9-14z"/><path d="M7 17l4-4"/>' },
+  mirror: { label: 'Cermin', body: '<path d="M12 3a6.5 6.5 0 0 1 6.5 6.5v3a6.5 6.5 0 0 1-13 0v-3A6.5 6.5 0 0 1 12 3z"/><path d="M12 3v15"/>' },
+  bell: { label: 'Lonceng', body: '<path d="M12 3a5 5 0 0 0-5 5v4l-2 3h14l-2-3V8a5 5 0 0 0-5-5z"/><path d="M10 18a2 2 0 0 0 4 0"/>' },
+  flame: { label: 'Bara', body: '<path d="M12 3c1 4 5 5 5 10a5 5 0 0 1-10 0c0-3 2-4 3-7 0 2 2 3 2 5 1-3 0-6 0-8z"/>' },
+  void: { label: 'Kehampaan', body: '<circle cx="12" cy="12" r="9"/><path d="M12 7a5 5 0 1 0 5 5"/><path d="M12 10.5a1.5 1.5 0 1 0 1.5 1.5"/>' },
+};
+
+export const STORY_GUARDIANS = {
+  hearthfall: [
+    { name: 'The First Vow', title: 'The Oath Beneath Opus', role: 'final', glyph: 'crown', phases: 4 },
+    { name: 'Mother Hearth', title: 'The Last Warmth', role: 'story', glyph: 'flame', phases: 4 },
+    { name: 'The Nameless Sovereign', title: 'The Hollow Court', role: 'story', glyph: 'mask', phases: 4 },
+    { name: 'The Orchard Saint', title: 'Gilded Rot', role: 'story', glyph: 'leaf', phases: 4 },
+    { name: 'Cinder Steward', title: 'The Hearthless', role: 'mini', glyph: 'blade', phases: 3 },
+  ],
+  arc1: [
+    { name: 'The Oathbreaker', title: 'Pemutus Sumpah', role: 'final', glyph: 'crown', phases: 3 },
+    { name: 'Sir Mordrake', title: 'The Fallen Warden', role: 'story', glyph: 'shield', phases: 2 },
+    { name: 'Vhael', title: 'The Ashen Wyrm', role: 'story', glyph: 'wyrm', phases: 2 },
+    { name: 'The Hollow Choir', title: 'Koor Tanpa Suara', role: 'story', glyph: 'choir', phases: 2 },
+    { name: 'The Sporebound', title: 'Ikatan Spora', role: 'story', glyph: 'leaf', phases: 3 },
+    { name: 'Root of the First Vow', title: 'Akar Sumpah Pertama', role: 'optional', glyph: 'void', phases: 2 },
+  ],
+  echoes: [
+    { name: 'Yang Terlupakan', title: 'The Forgotten One', role: 'final', glyph: 'void', phases: 3 },
+    { name: 'Raja Ranting', title: 'The Branch King', role: 'story', glyph: 'leaf', phases: 2 },
+    { name: 'Ratu Bening', title: 'The Glass Queen', role: 'story', glyph: 'mask', phases: 2 },
+    { name: 'Dewa Waktu', title: 'The Time God', role: 'story', glyph: 'gear', phases: 2 },
+    { name: 'Penjaga Tanduk', title: 'The Antler Warden', role: 'mini', glyph: 'shield', phases: 2 },
+    { name: 'Cermin Sumpah', title: 'The Vow Mirror', role: 'mini', glyph: 'mirror', phases: 2 },
+  ],
+  faewood: [
+    { name: 'Sylvara, Peri Naga Spektral', title: 'Dragon of Woven Light', role: 'final', glyph: 'wyrm', phases: 4 },
+    { name: 'Gelora, Slime Magma', title: 'The Molten Crown', role: 'story', glyph: 'flame', phases: 4 },
+  ],
+  fallen: [
+    { name: 'Seraphiel, the Dawn That Breaks', title: 'The Dawn That Breaks', role: 'final', glyph: 'star', phases: 3 },
+    { name: 'The Choir of Seven', title: 'Seven Voices, One Verdict', role: 'story', glyph: 'choir', phases: 3 },
+    { name: 'Ophanim Prime', title: 'The Interlocking Wheels', role: 'story', glyph: 'eye', phases: 3 },
+    { name: 'The Fallen Mirror', title: 'A Nostalgia Fight', role: 'optional', glyph: 'mirror', phases: 3 },
+    { name: 'Auditor Vael', title: 'The Bureaucrat of Sins', role: 'optional', glyph: 'quill', phases: 3 },
+  ],
+  crusade: [
+    { name: 'The Giant Paladin Templar Knight', title: 'The Hollow Armor', role: 'final', glyph: 'crown', phases: 3 },
+    { name: 'Marshal Aurion, Banner of Dawn', title: 'Banner of Dawn', role: 'story', glyph: 'flame', phases: 2 },
+    { name: 'The Ballista Choir', title: 'Six Voices, Six Bolts', role: 'story', glyph: 'choir', phases: 2 },
+    { name: 'Lady Vesperine, Blade of Mercy', title: 'Blade of Mercy', role: 'story', glyph: 'blade', phases: 3 },
+    { name: 'Warden Ophelion, the Unbroken Wall', title: 'The Unbroken Wall', role: 'story', glyph: 'shield', phases: 3 },
+  ],
+  rift: [
+    { name: 'The Devilish Scum', title: 'Penguasa Celah · Jahitan Terakhir', role: 'final', glyph: 'void', phases: 3 },
+    { name: 'Herald of the Maw', title: 'Penjaga Mulut Celah', role: 'story', glyph: 'mask', phases: 2 },
+    { name: 'Inverted Castellan', title: 'Panglima Benteng Terbalik', role: 'story', glyph: 'shield', phases: 2 },
+    { name: 'Shattered Glass Seraph', title: 'Serafim Pecahan Kaca', role: 'story', glyph: 'mirror', phases: 2 },
+    { name: 'Orchard Echo Matriarch', title: 'Ibu Gema Kebun Kristal', role: 'story', glyph: 'leaf', phases: 2 },
+    { name: 'Arbiter of the Seam', title: 'Hakim Jahitan Pertama', role: 'story', glyph: 'blade', phases: 2 },
+  ],
+  ashfall: [
+    { name: 'The Treaty-Breaker', title: 'Pemutus Perjanjian · Pemilik Sumpah Terakhir', role: 'final', glyph: 'quill', phases: 5 },
+    { name: 'Accord Herald', title: 'Pembawa Perjanjian Pertama', role: 'story', glyph: 'bell', phases: 3 },
+    { name: 'Ser Varga', title: 'Panglima Perang Salib · Faksi Lawan', role: 'optional', glyph: 'blade', phases: 3 },
+    { name: 'Seraph Lune', title: 'Utusan Yang Terjatuh · Faksi Lawan', role: 'optional', glyph: 'star', phases: 3 },
+    { name: 'Ash Diplomat', title: 'Penjaga Kedutaan Bara', role: 'story', glyph: 'mask', phases: 3 },
+  ],
+  astral: [
+    { name: 'The Architect of Eternity', title: 'The Observer, The Fractured, The Dominion', role: 'final', glyph: 'eye', phases: 4 },
+    { name: 'The Star-Eaten Sentinel', title: 'The Broken Constellation', role: 'story', glyph: 'star', phases: 2 },
+    { name: 'The Nebula Harvester', title: 'Root of the Living Sky', role: 'story', glyph: 'void', phases: 3 },
+    { name: 'The Clockwork Oracle', title: 'The Machine That Saw Tomorrow', role: 'story', glyph: 'gear', phases: 3 },
+    { name: 'The Gravity Tyrant', title: 'The Weight of a Fallen Star', role: 'story', glyph: 'crown', phases: 3 },
+  ],
+  unwritten: [
+    { name: 'The Blank Author', title: 'Pengarang Tanpa Nama · Lembar Terakhir', role: 'final', glyph: 'quill', phases: 4 },
+    { name: 'The Unwritten Scribe', title: 'Juru Tulis Halaman Kosong', role: 'story', glyph: 'quill', phases: 3 },
+    { name: 'Palimpsest Warden', title: 'Penjaga Tepi Ingatan', role: 'story', glyph: 'shield', phases: 3 },
+    { name: 'Margin Archivist', title: 'Penjaga Catatan Tepi', role: 'story', glyph: 'eye', phases: 2 },
+  ],
+  atlas: [
+    { name: 'Aureus', title: 'The Prime Engine', role: 'final', glyph: 'gear', phases: 3 },
+    { name: 'Sylva Vael', title: 'The Verdant Matriarch', role: 'story', glyph: 'leaf', phases: 2 },
+    { name: 'Caelum', title: 'The Gilded Regent', role: 'story', glyph: 'crown', phases: 3 },
+    { name: 'Orrery of Nul', title: 'The Fallen Constellation', role: 'story', glyph: 'star', phases: 3 },
+    { name: 'Corvus', title: 'The Withering King', role: 'story', glyph: 'void', phases: 2 },
+    { name: 'Sahra', title: 'The Hourglass Tyrant', role: 'story', glyph: 'gear', phases: 3 },
+    { name: 'Malachai', title: 'The Unfaithful Cardinal', role: 'story', glyph: 'mask', phases: 3 },
+    { name: 'Nyx', title: 'The Leviathan Below', role: 'story', glyph: 'wave', phases: 3 },
+  ],
+  eclipse: [
+    { name: 'The Forgotten High God', title: 'The Name Behind the Seal', role: 'final', glyph: 'crown', phases: 4 },
+    { name: 'The Eclipse Monarch', title: 'The Crown of Two Skies', role: 'story', glyph: 'eye', phases: 4 },
+    { name: 'The First Chronomancer', title: 'The Hand on the First Second', role: 'story', glyph: 'gear', phases: 4 },
+    { name: 'The Silent Divinity', title: 'The Answer That Never Came', role: 'story', glyph: 'mask', phases: 3 },
+    { name: 'The Obsidian King', title: 'The Crown Beneath the Eclipse', role: 'story', glyph: 'crown', phases: 3 },
+    { name: 'The Gravekeeper of Eternity', title: 'The Hand That Buried Light', role: 'story', glyph: 'shield', phases: 3 },
+    { name: 'The First Author', title: 'The Hand That Wrote the Laws', role: 'secret', glyph: 'quill', phases: 5 },
+  ],
+  veil: [
+    { name: 'Arsitek Tabir', title: 'The Veil Architect', role: 'final', glyph: 'mask', phases: 5, source: 'veil' },
+    { name: 'Penjaga Tabir', title: 'The Veil Guardian', role: 'story', glyph: 'shield', phases: 4, source: 'veil' },
+    { name: 'Yang Tak Terkenang', title: 'The Unremembered', role: 'story', glyph: 'void', phases: 4, source: 'veil' },
+    { name: 'Santo Tenggelam', title: 'The Drowned Saint', role: 'story', glyph: 'wave', phases: 4, source: 'veil' },
+    { name: 'Janda Hitam', title: 'The Blackwood Widow', role: 'story', glyph: 'leaf', phases: 4, source: 'veil' },
+    { name: 'Dokter Tanpa Wajah', title: 'The Silent Surgeon', role: 'story', glyph: 'blade', phases: 3, source: 'veil' },
+    { name: 'Walikota Pucat', title: 'The Pale Mayor of Vesper Hollow', role: 'story', glyph: 'crown', phases: 3, source: 'veil' },
+  ],
+  eternal: [
+    { name: 'The First Forgotten', title: 'Yang Pertama Dilupakan', role: 'final', glyph: 'crown', phases: 5, source: 'eternal' },
+    { name: 'The Night Sovereign', title: 'Penguasa Malam Berulang', role: 'story', glyph: 'eye', phases: 4, source: 'eternal' },
+    { name: 'The Unwritten', title: 'Halaman yang Belum Pernah Ditulis', role: 'story', glyph: 'quill', phases: 4, source: 'eternal' },
+    { name: 'The Abyssal Bellkeeper', title: 'Penjaga Lonceng Dasar', role: 'story', glyph: 'bell', phases: 4, source: 'eternal' },
+    { name: 'The Starless Keeper', title: 'Penjaga Langit Tanpa Bintang', role: 'story', glyph: 'star', phases: 5, source: 'eternal' },
+    { name: 'The Architect of Rooms', title: 'Perancang Ruang Tanpa Ujung', role: 'story', glyph: 'gear', phases: 4, source: 'eternal' },
+    { name: 'The Clockless Mayor', title: 'Walikota Tanpa Jarum', role: 'story', glyph: 'gear', phases: 3, source: 'eternal' },
+  ],
+  cistern: [
+    { name: 'Vasska', title: 'The Tidebound Regent', role: 'final', glyph: 'wave', phases: 3 },
+  ],
+  arc11: [
+    { name: 'Orsella', title: 'The Wickbearer', role: 'final', glyph: 'flame', phases: 4 },
+  ],
+};
+
+for (const arc of STORY_ARCS) {
+  arc.guardians = STORY_GUARDIANS[arc.id] || [];
+}
 
 export const STORY_ARC_BY_ID = Object.fromEntries(STORY_ARCS.map((arc) => [arc.id, arc]));
 
@@ -405,6 +567,96 @@ export function storyKindLabel(arc) {
   return STORY_KIND_LABELS[arc.kind] || 'ARC';
 }
 
+// ── Guardian helpers ───────────────────────────────────────────────────────
+
+export function storyGlyph(id) {
+  return STORY_GLYPHS[id] || STORY_GLYPHS.crown;
+}
+
+export function storyGlyphSvg(id, { color = 'currentColor', size = 22, className = 'storymap-glyph-svg' } = {}) {
+  const glyph = storyGlyph(id);
+  return `<svg class="${className}" viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="${color}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${glyph.body}</svg>`;
+}
+
+export function storyGuardianRole(role) {
+  return STORY_GUARDIAN_ROLES[role] || STORY_GUARDIAN_ROLES.story;
+}
+
+export function storyGuardians(arc) {
+  return Array.isArray(arc?.guardians) ? arc.guardians : [];
+}
+
+export function storyFinalGuardian(arc) {
+  return storyGuardians(arc).find((guardian) => guardian.role === 'final') || null;
+}
+
+export function storyArcGlyph(arc) {
+  return storyFinalGuardian(arc)?.glyph || 'crown';
+}
+
+export function storyGuardianTally(arc) {
+  const guardians = storyGuardians(arc);
+  const tally = { total: guardians.length, final: 0, story: 0, optional: 0, mini: 0, secret: 0, phases: 0 };
+  for (const guardian of guardians) {
+    if (Object.hasOwn(tally, guardian.role)) tally[guardian.role] += 1;
+    tally.phases = Math.max(tally.phases, Number(guardian.phases) || 0);
+  }
+  return tally;
+}
+
+export function storyLegend() {
+  return Object.entries(STORY_GUARDIAN_ROLES).map(([id, role]) => ({
+    id,
+    label: role.label,
+    tone: role.tone,
+    glyph: role.glyph,
+    hint: role.hint,
+  }));
+}
+
+// The whole timeline as glyph nodes, for the route strip above the rail.
+export function storyRoute() {
+  return STORY_ARCS.map((arc) => ({
+    id: arc.id,
+    numeral: arc.numeral,
+    title: arc.title,
+    color: arc.color,
+    kind: arc.kind,
+    glyph: storyArcGlyph(arc),
+    status: storyStatusLabel(arc),
+    locked: arc.kind === 'locked',
+  }));
+}
+
+// The guardian roster across every arc, for the PENJAGA index view.
+export function storyRoster() {
+  return STORY_ARCS.flatMap((arc) => storyGuardians(arc).map((guardian) => ({
+    ...guardian,
+    roleLabel: storyGuardianRole(guardian.role).label,
+    arc: arc.id,
+    arcNumeral: arc.numeral,
+    arcTitle: arc.title,
+  })));
+}
+
+// Search across arc copy, cast and guardian names. Pure and case-insensitive.
+export function searchStoryArcs(query) {
+  const needle = String(query || '').trim().toLowerCase();
+  if (!needle) return [...STORY_ARCS];
+  return STORY_ARCS.filter((arc) => {
+    const haystack = [
+      arc.numeral,
+      arc.title,
+      arc.subtitle,
+      arc.summary,
+      arc.note,
+      ...(arc.cast || []),
+      ...storyGuardians(arc).flatMap((guardian) => [guardian.name, guardian.title || '']),
+    ].join(' ').toLowerCase();
+    return haystack.includes(needle);
+  });
+}
+
 export function storyMapSummary() {
   const shipped = STORY_ARCS.filter((arc) => arc.kind !== 'locked');
   const locked = STORY_ARCS.length - shipped.length;
@@ -415,6 +667,8 @@ export function storyMapSummary() {
     locked,
     main,
     bosses: STORY_ARCS.reduce((sum, arc) => sum + (arc.bosses || 0), 0),
+    guardians: STORY_ARCS.reduce((sum, arc) => sum + storyGuardians(arc).length, 0),
+    glyphs: Object.keys(STORY_GLYPHS).length,
     current: STORY_CURRENT_ID,
     currentArc: storyArcFor(STORY_CURRENT_ID),
     currentIndex: storyArcIndex(STORY_CURRENT_ID),

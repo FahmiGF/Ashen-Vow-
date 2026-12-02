@@ -1,6 +1,7 @@
 // Ashen Vow — Wave Defense: The Last Rampart
 // Pure, deterministic castle-defense simulation. No DOM, canvas or audio here.
 // The browser shell owns rendering and persistence.
+import { blenderTowerRender, blenderBackdropForMode, loadBlenderImage } from './blender_assets.js';
 
 export const WAVE_DEFENSE_VERSION = '0.4.0';
 export const WAVE_DEFENSE_TOTAL_WAVES = 24;
@@ -1596,6 +1597,14 @@ function buildBackground(map, width, height) {
   grad.addColorStop(1, theme.edge);
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, width, height);
+  // Blender EEVEE rampart diorama behind every Wave Defense map.
+  const blenderBg = loadBlenderImage(blenderBackdropForMode('wavedefense'));
+  if (blenderBg) {
+    ctx.save();
+    ctx.globalAlpha = 0.30;
+    ctx.drawImage(blenderBg, 0, 0, width, height);
+    ctx.restore();
+  }
 
   ctx.strokeStyle = 'rgba(255,255,255,0.025)';
   ctx.lineWidth = 1;
@@ -1720,6 +1729,10 @@ function drawTower(ctx, tower, def, selected) {
   ctx.fill();
   ctx.stroke();
   ctx.rotate(tower.angle + Math.PI / 2);
+  const blenderSprite = loadBlenderImage(blenderTowerRender(def.id));
+  if (blenderSprite) {
+    ctx.drawImage(blenderSprite, -24, -26, 48, 48);
+  } else {
   ctx.fillStyle = color;
   if (def.shape === 'lob' || def.shape === 'cannon') {
     ctx.fillRect(-5, -21, 10, 23);
@@ -1819,6 +1832,7 @@ function drawTower(ctx, tower, def, selected) {
   } else {
     ctx.fillRect(-4, -24, 8, 28);
     ctx.beginPath(); ctx.arc(0, 4, 9, 0, TAU); ctx.fill();
+  }
   }
   ctx.restore();
 

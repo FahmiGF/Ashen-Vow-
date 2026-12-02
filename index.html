@@ -4,10 +4,10 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#0b0807" />
-    <title>Ashen Vow — v0.46.0</title>
+    <title>Ashen Vow — v0.47.0</title>
     <meta
       name="description"
-      content="Ashen Vow adalah metroidvania medieval 2D dengan combat pedang real-time, 951 ruang, 151 boss, Arc V The Ashfall Accord, Sovereign Store (Paid Classes & High-Quality Consumables), The Unwritten Expanse (Oath Sigils & Ink Severance [G]), Arc IV The Rift (Dual-Reality Phase-Shift [F] & Oath Resonance), Infinite Frontiers 101–200, Overdrive 201–300, Peta Sumpah (Map Editor), Peta Kisah, mode Speedrun satu nyawa, Wave Defense dengan 20 ikon menara, 9 medan dan partikel 4x, Pirate Tide, Riftwar MOBA 5v5, Thornveil Haven, dan Scary Mode 2D/3D."
+      content="Ashen Vow adalah metroidvania medieval 2D dengan combat pedang real-time, 951 ruang, 151 boss, model 3D rigged & animasi Blender 5.3.0 (20 menara Wave Defense, 10 tokoh & bos, 6 bos kampanye, 16 latar diorama kampanye & mode), Arc V The Ashfall Accord, Sovereign Store (Paid Classes & High-Quality Consumables), The Unwritten Expanse, Arc IV The Rift, Infinite Frontiers 101–200, Overdrive 201–300, Peta Sumpah, dan Peta Kisah."
     />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -347,7 +347,7 @@
         <section id="title-screen" class="screen title-screen">
           <button id="btn-settings-top" class="title-settings-corner" type="button" title="Settings" aria-label="Settings">⚙ <span>SETTINGS</span></button>
           <div class="screen-inner title-inner">
-            <p class="eyebrow">SEBUAH SUMPAH DI ANTARA ABU · v0.46.0</p>
+            <p class="eyebrow">SEBUAH SUMPAH DI ANTARA ABU · v0.47.0</p>
             <h1 class="game-title">ASHEN<span>VOW</span></h1>
             <div class="title-rule"><i></i><b>✦</b><i></i></div>
             <p class="lede">
@@ -518,7 +518,7 @@
               </button>
               <button id="btn-updates" class="btn btn-ghost menu-btn" type="button">
                 <span>CATATAN UPDATE</span>
-                <em>Riwayat rilis · v0.46.0 · Arc V, Store &amp; Difficulty Rebalance</em>
+                <em>Riwayat rilis · v0.47.0 · Blender 3D Rigs &amp; Backdrops</em>
               </button>
             </nav>
 
@@ -641,7 +641,7 @@
             </div>
 
             <div id="credits-times" class="credits-times"></div>
-            <p class="credit-version">ASHEN VOW · v0.46.0 · 18 + 4 PAID KELAS · 151 BOSS · 951 RUANG · ASHFALL ACCORD</p>
+            <p class="credit-version">ASHEN VOW · v0.47.0 · 18 + 4 PAID KELAS · 151 BOS · 951 RUANG · BLENDER 3D · CO-OP ONLINE</p>
             <div class="screen-links">
               <button id="btn-credits-back" class="link-btn" type="button">← KEMBALI KE MENU</button>
             </div>
@@ -1764,8 +1764,8 @@
             <p class="eyebrow">SEBELUM SUMPAH DIMULAI</p>
             <h2 class="screen-title">PILIH PENJAGA</h2>
             <p class="screen-sub">
-              Dua jiwa selamat dari kehancuran Opus. Pilih tubuh, ras, dan pakaian yang akan
-              membawa sumpah ini.
+              Dua jiwa selamat dari kehancuran Opus. Pilih ras, bentuk wajah, tubuh, rambut,
+              dan pakaian yang akan membawa sumpah ini.
             </p>
 
             <div class="character-layout">
@@ -1799,6 +1799,16 @@
                   <p id="char-race-desc" class="char-note"></p>
                 </div>
                 <div class="char-group">
+                  <span class="char-label">BENTUK WAJAH</span>
+                  <div id="char-faces" class="char-chips"></div>
+                  <p id="char-face-desc" class="char-note"></p>
+                </div>
+                <div class="char-group">
+                  <span class="char-label">TUBUH</span>
+                  <div id="char-bodies" class="char-chips"></div>
+                  <p id="char-body-desc" class="char-note"></p>
+                </div>
+                <div class="char-group">
                   <span class="char-label">PAKAIAN</span>
                   <div id="char-armors" class="char-chips"></div>
                   <p id="char-armor-desc" class="char-note"></p>
@@ -1810,6 +1820,26 @@
                 <div class="char-group">
                   <span class="char-label">WARNA PAKAIAN</span>
                   <div id="char-colors" class="char-swatches"></div>
+                </div>
+                <div class="char-group">
+                  <span class="char-label">RAMBUT</span>
+                  <div id="char-hairs" class="char-chips"></div>
+                  <p id="char-hair-desc" class="char-note"></p>
+                </div>
+                <div class="char-group char-group-split">
+                  <div>
+                    <span class="char-label">WARNA RAMBUT</span>
+                    <div id="char-hair-colors" class="char-swatches"></div>
+                  </div>
+                  <div>
+                    <span class="char-label">WARNA MATA</span>
+                    <div id="char-eyes" class="char-swatches"></div>
+                  </div>
+                </div>
+                <div class="char-group">
+                  <span class="char-label">TANDA WAJAH</span>
+                  <div id="char-marks" class="char-chips"></div>
+                  <p id="char-mark-desc" class="char-note"></p>
                 </div>
               </div>
             </div>
@@ -1915,13 +1945,25 @@
                 <p class="eyebrow">PETA KISAH · DARI SUMPAH PERTAMA SAMPAI ARC XI</p>
                 <h2 class="screen-title">PETA KISAH</h2>
                 <p class="screen-sub">
-                  Seluruh cerita Ashen Vow di satu halaman: prolog Hearthfall, Arc I sampai Arc XI,
-                  dan saga sisi yang berjalan di antaranya. Baca saja — tidak ada progres yang diubah.
+                  Seluruh cerita Ashen Vow di satu halaman: prolog Hearthfall, Arc I sampai Arc XI
+                  (termasuk The Rift, The Ashfall Accord, dan The Unwritten Expanse), dan saga sisi
+                  yang berjalan di antaranya. Setiap arc menampilkan ikon penjaganya. Baca saja —
+                  tidak ada progres yang diubah.
                 </p>
               </div>
-              <button id="btn-storymap-close" class="btn btn-ghost btn-small" type="button">TUTUP</button>
+              <div class="storymap-tools">
+                <div class="storymap-views" role="group" aria-label="Tampilan Peta Kisah">
+                  <button class="storymap-view is-active" type="button" data-story-view="arc" aria-pressed="true">ARC</button>
+                  <button class="storymap-view" type="button" data-story-view="guardians" aria-pressed="false">PENJAGA</button>
+                </div>
+                <input id="storymap-search" class="storymap-search" type="search" autocomplete="off"
+                  placeholder="Cari arc, bos, atau tokoh…" aria-label="Cari di Peta Kisah" />
+                <button id="btn-storymap-close" class="btn btn-ghost btn-small" type="button">TUTUP</button>
+              </div>
             </div>
             <div id="storymap-summary" class="storymap-summary" aria-live="polite"></div>
+            <nav id="storymap-route" class="storymap-route" aria-label="Rute cerita"></nav>
+            <div id="storymap-legend" class="storymap-legend" aria-label="Legenda ikon penjaga"></div>
             <div class="storymap-layout">
               <nav id="storymap-rail" class="storymap-rail" aria-label="Daftar arc cerita"></nav>
               <article id="storymap-detail" class="storymap-detail" aria-live="polite"></article>
@@ -2298,6 +2340,8 @@
         <section id="dialogue-screen" class="dialogue-screen hidden" role="dialog" aria-modal="true" aria-live="polite">
           <div class="dialogue-panel">
             <div class="dialogue-head">
+              <canvas id="dialogue-portrait-canvas" class="dialogue-portrait-canvas hidden" width="160" height="160" aria-hidden="true"></canvas>
+              <img id="dialogue-portrait" class="dialogue-portrait hidden" alt="" loading="lazy" />
               <span id="dialogue-phase">PERTEMPURAN DIMULAI</span>
               <strong id="dialogue-name"></strong>
             </div>
@@ -2306,6 +2350,7 @@
             <div class="dialogue-foot">
               <span id="dialogue-counter" class="dialogue-counter">1 / 1</span>
               <button id="btn-dialogue-voice" class="dialogue-voice" type="button" title="Ganti sumber suara boss">SUARA</button>
+              <button id="btn-dialogue-portrait" class="dialogue-voice dialogue-portrait-toggle" type="button" title="Potret 3D: auto/off/on" aria-pressed="false">3D: AUTO</button>
               <button id="btn-dialogue-next" class="btn btn-primary btn-small" type="button">LANJUT</button>
             </div>
             <p class="dialogue-hint">SPACE / ENTER untuk melanjutkan</p>
@@ -2369,7 +2414,7 @@
       </div>
 
       <footer class="footer">
-          <span>ASHEN VOW · v0.46.0</span>
+          <span>ASHEN VOW · v0.47.0</span>
         <span class="dot">✦</span>
         <span>Metroidvania medieval 2D · 14 ruang · 6 boss · dibuat dengan Canvas</span>
       </footer>

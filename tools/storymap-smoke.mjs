@@ -111,6 +111,8 @@ try {
     const a = window.__ashen;
     const screen = document.getElementById('storymap-screen');
     const summary = document.getElementById('storymap-summary');
+    const legend = document.getElementById('storymap-legend');
+    const detail = document.getElementById('storymap-detail');
     return {
       view: a.menuView,
       visible: !!screen && !screen.classList.contains('hidden'),
@@ -119,6 +121,19 @@ try {
       stats: summary ? summary.querySelectorAll('.storymap-meta-cell').length : 0,
       statText: summary ? summary.textContent : '',
       selected: a.storyMap.selected,
+      search: !!document.getElementById('storymap-search'),
+      routeNodes: document.querySelectorAll('#storymap-route [data-route-node]').length,
+      routeActive: document.querySelector('#storymap-route .storymap-node.is-active')?.dataset.routeNode,
+      routeGlyphs: document.querySelectorAll('#storymap-route .storymap-node-glyph svg').length,
+      legendItems: legend ? legend.querySelectorAll('.storymap-legend-item').length : 0,
+      legendText: legend ? legend.textContent.replace(/\\s+/g, ' ').trim() : '',
+      legendGlyphs: legend ? legend.querySelectorAll('svg').length : 0,
+      guardianCards: detail ? detail.querySelectorAll('.storymap-guardian').length : 0,
+      guardianGlyphs: detail ? detail.querySelectorAll('.storymap-guardian svg').length : 0,
+      arcGlyph: !!detail?.querySelector('.storymap-arc-glyph svg'),
+      pips: detail ? detail.querySelectorAll('.storymap-pips i').length : 0,
+      legend: a.storyMap.legend.length,
+      guardiansApi: a.storyMap.guardians.length,
     };
   })()`);
   check(opened.view === 'storymap', 'the button switches the shell to the story map view');
@@ -128,6 +143,17 @@ try {
   check(opened.stats === 5, 'the summary strip renders five counters');
   check(/SAGA/.test(opened.statText) && /BOSS/.test(opened.statText), 'the summary names the saga and boss totals');
   check(opened.selected === 'arc11', 'the newest arc is selected by default');
+  check(opened.search, 'the toolbar ships a search field');
+  check(opened.routeNodes === 16 && opened.routeGlyphs === 16, `the route strip draws every saga as a glyph node (${opened.routeNodes})`);
+  check(opened.routeActive === 'arc11', 'the route strip highlights the selected saga');
+  check(opened.legendItems >= 6 && opened.legend === 5, `the legend lists all five roles plus the phase key (${opened.legendItems})`);
+  check(/BOSS AKHIR/.test(opened.legendText) && /MINI-BOSS/.test(opened.legendText), 'the legend names the guardian roles');
+  check(opened.legendGlyphs >= 5, 'every legend entry draws a procedural glyph');
+  check(opened.guardianCards === opened.guardiansApi && opened.guardianCards >= 1, 'the detail pane lists the arc guardians');
+  check(opened.guardianGlyphs === opened.guardianCards, 'each guardian draws an SVG glyph');
+  check(opened.arcGlyph, 'the arc header carries a large guardian glyph');
+  check(opened.pips >= 4, 'the guardians show phase pips');
+
 
   const current = await evaluate(`(() => {
     const a = window.__ashen;
@@ -164,6 +190,91 @@ try {
   check(/60/.test(prolog.meta), 'Hearthfall reports its sixty rooms');
   check(prolog.selected === 'hearthfall', 'the debug surface follows the selection');
   check(/1 \/ 16/.test(prolog.counter), 'the arc counter reports its position');
+
+  // Search filters by boss name and restores the full rail when cleared.
+  const searched = await evaluate(`(() => {
+    const input = document.getElementById('storymap-search');
+    input.value = 'mordrake';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    const chips = [...document.querySelectorAll('#storymap-rail [data-story-arc]')].map((chip) => chip.dataset.storyArc);
+    const selected = window.__ashen.storyMap.selected;
+    input.value = '';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    const restored = document.querySelectorAll('#storymap-rail [data-story-arc]').length;
+    return { chips, selected, restored };
+  })()`);
+  check(searched.chips.includes('arc1') && searched.chips.length < 16, 'searching a boss name filters the rail');
+  check(searched.selected === 'arc1', 'the filtered rail selects the matching arc');
+  check(searched.restored === 16, 'clearing the search restores every saga');
+
+  // Arrow keys walk the rail without touching the pointer.
+  await evaluate(`document.getElementById('storymap-detail').focus?.()`);
+  await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40 });
+  await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40 });
+  await sleep(150);
+  check(await evaluate(`window.__ashen.storyMap.selected === 'echoes'`), 'ArrowDown advances to the next arc');
+  await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Home', code: 'Home', windowsVirtualKeyCode: 36 });
+  await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Home', code: 'Home', windowsVirtualKeyCode: 36 });
+  await sleep(150);
+  check(await evaluate(`window.__ashen.storyMap.selected === 'hearthfall'`), 'Home jumps to the prologue');
+  await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'End', code: 'End', windowsVirtualKeyCode: 35 });
+  await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'End', code: 'End', windowsVirtualKeyCode: 35 });
+  await sleep(150);
+  check(await evaluate(`window.__ashen.storyMap.selected === 'arc11'`), 'End jumps to the newest arc');
+
+  // The route strip is a second, graphical navigator.
+  const routed = await evaluate(`(() => {
+    document.querySelector('#storymap-route [data-route-node="atlas"]').click();
+    const after = window.__ashen.storyMap.selected;
+    const damaged = document.getElementById('storymap-detail').querySelector('h3')?.textContent || '';
+    document.querySelector('#storymap-route [data-route-node="arc11"]').click();
+    return { after, damaged, restored: window.__ashen.storyMap.selected };
+  })()`);
+  check(routed.after === 'atlas', 'clicking a route node selects that saga');
+  check(/ATLAS/.test(routed.damaged), 'the route node swaps the detail pane too');
+  check(routed.restored === 'arc11', 'the route strip keeps working after a jump');
+
+  // Guardian index view: a full roster grouped by arc.
+  await evaluate(`document.querySelector('[data-story-view="guardians"]').click()`);
+  await sleep(200);
+  const index = await evaluate(`(() => {
+    const a = window.__ashen;
+    const detail = document.getElementById('storymap-detail');
+    return {
+      view: a.storyMap.view,
+      groups: detail.querySelectorAll('.storymap-index-group').length,
+      cards: detail.querySelectorAll('.storymap-guardian').length,
+      roster: a.storyMap.roster.length,
+      guardians: a.storyMap.summary.guardians,
+      active: document.querySelector('.storymap-view.is-active')?.dataset.storyView,
+    };
+  })()`);
+  check(index.view === 'guardians', 'the PENJAGA button switches to the guardian index');
+  check(index.active === 'guardians', 'the segmented control marks the active view');
+  check(index.cards === index.roster && index.cards === index.guardians, `the index lists every guardian (${index.cards})`);
+  check(index.groups === 16, `the index groups guardians by arc (${index.groups})`);
+
+  // Legend roles double as filters.
+  const filtered = await evaluate(`(() => {
+    const a = window.__ashen;
+    document.querySelector('#storymap-legend [data-story-role="mini"]').click();
+    const detail = document.getElementById('storymap-detail');
+    const miniGroups = detail.querySelectorAll('.storymap-index-group').length;
+    const miniCards = detail.querySelectorAll('.storymap-guardian').length;
+    const roleFilter = a.storyMap.roleFilter;
+    document.querySelector('[data-story-role=""]').click();
+    const restored = detail.querySelectorAll('.storymap-guardian').length;
+    return { roleFilter, miniGroups, miniCards, restored, cleared: a.storyMap.roleFilter };
+  })()`);
+  check(filtered.roleFilter === 'mini', 'clicking a legend role activates a filter');
+  check(filtered.miniGroups > 0 && filtered.miniGroups < 16, 'the filter narrows the index to matching arcs');
+  check(filtered.miniCards < index.cards && filtered.miniCards > 0, 'the filter narrows the guardian cards');
+  check(filtered.cleared === null && filtered.restored === index.cards, 'the SEMUA control restores the full roster');
+
+  await evaluate(`document.querySelector('[data-story-view="arc"]').click()`);
+  await sleep(200);
+  check(await evaluate(`window.__ashen.storyMap.view === 'arc'`), 'the ARC button returns to the arc detail');
+
 
   await evaluate(`document.querySelector('[data-story-arc="rift"]').click()`);
   await sleep(150);

@@ -1,5 +1,20 @@
 // Canvas renderer — procedural medieval art, no external assets.
-import { VIEW_W, VIEW_H, WORLD_W, FLOOR_Y, ROOMS, ATTACKS, BOSS_INFO, RACES, CHARACTERS, DEFAULT_APPEARANCE } from './core.js';
+import {
+  VIEW_W,
+  VIEW_H,
+  WORLD_W,
+  FLOOR_Y,
+  ROOMS,
+  ATTACKS,
+  BOSS_INFO,
+  RACES,
+  CHARACTERS,
+  FACES,
+  BODIES,
+  HAIRS,
+  DEFAULT_APPEARANCE,
+} from './core.js';
+import { blenderBackdropForRoom, loadBlenderImage } from './blender_assets.js';
 
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -799,6 +814,17 @@ export class Renderer {
   }
 
   drawBackground(ctx, room, pal, camX, t, game) {
+    // Subtle Blender EEVEE architectural backdrop rendered behind procedural layers
+    const blenderBgPath = blenderBackdropForRoom(room);
+    const blenderBg = blenderBgPath ? loadBlenderImage(blenderBgPath) : null;
+    if (blenderBg) {
+      ctx.save();
+      ctx.globalAlpha = 0.34;
+      const offsetX = clamp(-camX * 0.14, -120, 0);
+      ctx.drawImage(blenderBg, offsetX, 0, VIEW_W + 120, VIEW_H);
+      ctx.restore();
+    }
+
     // The sky gradient lives in CSS (`background` set in render), so the canvas
     // stays transparent and skips a full-screen fill every frame.
     if (room.biome && room.parallax) {
@@ -3466,31 +3492,220 @@ export class Renderer {
   }
 
   // ── actors ───────────────────────────────────────────────────────────────
+  /** Hair is split into a back layer (behind the face) and a front cap. */
+  drawHair(ctx, layer, { def, color, bob }) {
+    const style = def?.style || 'none';
+    if (style === 'none' || !color) return;
+    ctx.save();
+    ctx.fillStyle = color;
+    if (layer === 'back') {
+      if (style === 'long') {
+        ctx.beginPath();
+        ctx.moveTo(-10, -56 + bob);
+        ctx.quadraticCurveTo(-15, -44 + bob, -12, -26 + bob);
+        ctx.lineTo(-4, -30 + bob);
+        ctx.lineTo(-2, -56 + bob);
+        ctx.closePath();
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(10, -56 + bob);
+        ctx.quadraticCurveTo(15, -44 + bob, 12, -26 + bob);
+        ctx.lineTo(4, -30 + bob);
+        ctx.lineTo(2, -56 + bob);
+        ctx.closePath();
+        ctx.fill();
+      } else if (style === 'braid') {
+        ctx.beginPath();
+        ctx.moveTo(-8, -52 + bob);
+        ctx.quadraticCurveTo(-16, -44 + bob, -14, -30 + bob);
+        ctx.lineTo(-8, -30 + bob);
+        ctx.quadraticCurveTo(-9, -42 + bob, -5, -50 + bob);
+        ctx.closePath();
+        ctx.fill();
+        for (let i = 0; i < 3; i += 1) {
+          ctx.beginPath();
+          ctx.ellipse(-13 + i * 0.4, -28 + i * 4 + bob, 3, 2.6, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      } else if (style === 'wild') {
+        ctx.beginPath();
+        ctx.moveTo(-11, -52 + bob);
+        ctx.lineTo(-17, -58 + bob);
+        ctx.lineTo(-13, -62 + bob);
+        ctx.lineTo(-9, -56 + bob);
+        ctx.lineTo(-4, -65 + bob);
+        ctx.lineTo(0, -57 + bob);
+        ctx.lineTo(5, -66 + bob);
+        ctx.lineTo(8, -56 + bob);
+        ctx.lineTo(13, -62 + bob);
+        ctx.lineTo(16, -57 + bob);
+        ctx.lineTo(11, -51 + bob);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+      return;
+    }
+    if (style === 'short' || style === 'long' || style === 'braid' || style === 'wild') {
+      ctx.beginPath();
+      ctx.moveTo(-10, -50 + bob);
+      ctx.quadraticCurveTo(-11, -61 + bob, 0, -62 + bob);
+      ctx.quadraticCurveTo(11, -61 + bob, 10, -50 + bob);
+      ctx.quadraticCurveTo(6, -56 + bob, 0, -56 + bob);
+      ctx.quadraticCurveTo(-6, -56 + bob, -10, -50 + bob);
+      ctx.closePath();
+      ctx.fill();
+    } else if (style === 'mohawk') {
+      ctx.beginPath();
+      ctx.moveTo(-3, -60 + bob);
+      ctx.lineTo(-8, -72 + bob);
+      ctx.lineTo(-1, -66 + bob);
+      ctx.lineTo(1, -76 + bob);
+      ctx.lineTo(4, -66 + bob);
+      ctx.lineTo(9, -72 + bob);
+      ctx.lineTo(3, -60 + bob);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  /** Scar, war paint, oath tattoo or ash smudge on the chosen face. */
+  drawFaceMark(ctx, mark, { outfit, faceX, faceW, faceTop, faceH }) {
+    if (!mark || mark === 'none') return;
+    ctx.save();
+    if (mark === 'scar') {
+      ctx.strokeStyle = 'rgba(126,62,52,0.85)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(faceX + faceW * 0.3, faceTop + faceH * 0.18);
+      ctx.lineTo(faceX + faceW * 0.72, faceTop + faceH * 0.78);
+      ctx.stroke();
+    } else if (mark === 'paint') {
+      ctx.globalAlpha = 0.75;
+      ctx.fillStyle = outfit;
+      ctx.fillRect(faceX + 1, faceTop + faceH * 0.55, faceW - 2, 2.4);
+      ctx.globalAlpha = 1;
+    } else if (mark === 'tattoo') {
+      ctx.strokeStyle = '#d8c8a0';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(faceX + faceW * 0.6, faceTop + faceH * 0.62);
+      ctx.lineTo(faceX + faceW * 0.68, faceTop + faceH * 0.72);
+      ctx.lineTo(faceX + faceW * 0.58, faceTop + faceH * 0.76);
+      ctx.stroke();
+    } else if (mark === 'ash') {
+      ctx.fillStyle = 'rgba(205,196,186,0.5)';
+      ctx.beginPath();
+      ctx.ellipse(faceX + faceW * 0.5, faceTop + faceH * 0.16, faceW * 0.32, 2.6, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
   drawAlly(ctx, ally, t) {
     if (!ally) return;
     const cx = ally.x + ally.w / 2;
     const baseY = ally.y + ally.h;
     const color = ally.color || '#8ec5fc';
+    const look = ally.appearance || DEFAULT_APPEARANCE;
+    const race = RACES[look.race] || RACES.human;
+    const skin = look.skin || race.skin;
+    const outfit = look.outfit || '#6d2323';
+    const armor = look.armor || 'medieval';
+    const bodyDef = BODIES[look.body] || BODIES.athletic;
+    const faceDef = FACES[look.face] || FACES.oval;
+    const hairDef = HAIRS[look.hair] || HAIRS.short;
+    const hairColor = look.hairColor || '#2b2118';
+    const eyeColor = look.eyes || race.eye || '#ffb060';
+    const facing = ally.facing || 1;
     ctx.save();
     ctx.globalAlpha = ally.downed ? 0.4 : 1;
     ctx.fillStyle = 'rgba(0,0,0,0.35)';
     ctx.beginPath();
     ctx.ellipse(cx, baseY + 2, 20, 6, 0, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = '#1b1a1e';
-    ctx.fillRect(cx - 9, baseY - 30, 18, 30);
-    ctx.fillStyle = color;
-    ctx.fillRect(cx - 11, baseY - 42, 22, 22);
-    ctx.fillStyle = '#0f0e11';
-    ctx.beginPath();
-    ctx.arc(cx, baseY - 47, 8, 0, Math.PI * 2);
+
+    // The ally is drawn from the same appearance data as the player, so a
+    // teammate's face, build and hair are recognisable in the room.
+    ctx.save();
+    ctx.translate(cx, baseY);
+    ctx.scale(facing, 1);
+    const legW = 6 * bodyDef.limb;
+    const legGap = 3 * bodyDef.limb;
+    ctx.fillStyle = armor === 'modern' ? '#2b3038' : armor === 'tribal' ? '#5a422c' : '#2c3138';
+    rr(ctx, -legGap - legW, -18, legW, 18, 3);
     ctx.fill();
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 3;
+    rr(ctx, legGap, -18, legW, 18, 3);
+    ctx.fill();
+    ctx.fillStyle = armor === 'royal' ? '#6b5322' : '#1b1e22';
+    rr(ctx, -legGap - legW - 1, -4, legW + 2, 4, 2);
+    ctx.fill();
+    rr(ctx, legGap - 1, -4, legW + 2, 4, 2);
+    ctx.fill();
+
+    const torsoW = 22 * bodyDef.torso;
+    const bodyFill = ctx.createLinearGradient(-torsoW / 2, -40, torsoW / 2, -16);
+    bodyFill.addColorStop(0, this.shade(outfit, 0.22));
+    bodyFill.addColorStop(1, this.shade(outfit, -0.35));
+    ctx.fillStyle = bodyFill;
+    rr(ctx, -torsoW / 2, -40, torsoW, 24, 5);
+    ctx.fill();
+    const shoulderX = 11 * bodyDef.shoulder;
+    ctx.fillStyle = armor === 'royal' ? '#c9a25c' : armor === 'modern' ? '#46505a' : armor === 'ashen' ? '#4a423a' : armor === 'tribal' ? '#8a6238' : '#98a6b2';
     ctx.beginPath();
-    ctx.moveTo(cx + (ally.facing || 1) * 11, baseY - 34);
-    ctx.lineTo(cx + (ally.facing || 1) * 27, baseY - 46);
+    ctx.ellipse(-shoulderX, -38, 6, 4.4, -0.25, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(shoulderX, -38, 6, 4.4, 0.25, 0, Math.PI * 2);
+    ctx.fill();
+
+    this.drawHair(ctx, 'back', { def: hairDef, color: hairColor, bob: 0 });
+    const faceW = 17 * faceDef.width;
+    const faceH = 16 * faceDef.height;
+    const faceTop = -55 - (faceH - 16) * 0.45;
+    if (race.id === 'elf') {
+      ctx.fillStyle = skin;
+      ctx.beginPath();
+      ctx.moveTo(-8, faceTop + 6);
+      ctx.lineTo(-17, faceTop + 1);
+      ctx.lineTo(-8, faceTop + 12);
+      ctx.moveTo(8, faceTop + 6);
+      ctx.lineTo(17, faceTop + 1);
+      ctx.lineTo(8, faceTop + 12);
+      ctx.fill();
+    } else if (race.id === 'goblin' || race.id === 'orc') {
+      ctx.fillStyle = skin;
+      const reach = race.id === 'goblin' ? 20 : 14;
+      ctx.beginPath();
+      ctx.moveTo(-8, faceTop + 7);
+      ctx.lineTo(-reach, faceTop - 3);
+      ctx.lineTo(-8, faceTop + 12);
+      ctx.moveTo(8, faceTop + 7);
+      ctx.lineTo(reach, faceTop - 3);
+      ctx.lineTo(8, faceTop + 12);
+      ctx.fill();
+    }
+    ctx.fillStyle = skin;
+    rr(ctx, -faceW / 2, faceTop, faceW, faceH, 6 * faceDef.jaw);
+    ctx.fill();
+    const eyeY = faceTop + faceH * 0.45;
+    ctx.fillStyle = eyeColor;
+    ctx.fillRect(1, eyeY, 4.2, 2);
+    ctx.fillStyle = 'rgba(20,16,14,0.55)';
+    ctx.fillRect(-5.6, eyeY, 4.2, 1.3);
+    this.drawHair(ctx, 'front', { def: hairDef, color: hairColor, bob: 0 });
+    if (look.mark && look.mark !== 'none') {
+      this.drawFaceMark(ctx, look.mark, { outfit, faceX: -faceW / 2, faceW, faceTop, faceH });
+    }
+    // weapon arm keeps the party accent colour readable at a glance
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(9, -32);
+    ctx.lineTo(24, -44);
     ctx.stroke();
+    ctx.restore();
     if (ally.downed) {
       ctx.globalAlpha = 1;
       ctx.fillStyle = 'rgba(20,10,14,0.8)';
@@ -3550,6 +3765,12 @@ export class Renderer {
     const eye = race.eye || '#ffb060';
     const armor = look.armor || 'medieval';
     const outfit = look.outfit || '#6d2323';
+    const faceDef = FACES[look.face] || FACES.oval;
+    const bodyDef = BODIES[look.body] || BODIES.athletic;
+    const hairDef = HAIRS[look.hair] || HAIRS.short;
+    const hairColor = look.hairColor || '#2b2118';
+    const eyeColor = look.eyes || eye;
+    const mark = look.mark || 'none';
     const build = p.build || 1;
     ctx.scale(flip * build, build);
     if (p.invuln > 0 && p.dashTimer <= 0 && Math.floor(t * 30) % 2 === 0) ctx.globalAlpha = 0.55;
@@ -3570,17 +3791,19 @@ export class Renderer {
     ctx.fillStyle = capeG;
     ctx.fill();
 
-    // legs
+    // legs — width follows the body build so slim and heavy read differently
     const legColor = armor === 'modern' ? '#2b3038' : armor === 'tribal' ? '#5a422c' : '#2c3138';
+    const legGap = 3 * bodyDef.limb;
+    const legW = 6 * bodyDef.limb;
     ctx.fillStyle = legColor;
-    rr(ctx, -9 + legSwing, -18, 7, 18, 3);
+    rr(ctx, -legGap - legW + legSwing, -18, legW, 18, 3);
     ctx.fill();
-    rr(ctx, 3 - legSwing, -18, 7, 18, 3);
+    rr(ctx, legGap - legSwing, -18, legW, 18, 3);
     ctx.fill();
     ctx.fillStyle = armor === 'royal' ? '#6b5322' : '#1b1e22';
-    rr(ctx, -10 + legSwing, -4, 9, 4, 2);
+    rr(ctx, -legGap - legW - 1 + legSwing, -4, legW + 2, 4, 2);
     ctx.fill();
-    rr(ctx, 2 - legSwing, -4, 9, 4, 2);
+    rr(ctx, legGap - 1 - legSwing, -4, legW + 2, 4, 2);
     ctx.fill();
 
     // body per outfit style
@@ -3607,10 +3830,14 @@ export class Renderer {
       body.addColorStop(1, '#26201c');
     }
     ctx.fillStyle = body;
-    rr(ctx, -12, -40 + bob, 24, 24, 5);
+    const torsoW = 24 * bodyDef.torso;
+    rr(ctx, -torsoW / 2, -40 + bob, torsoW, 24, 5);
     ctx.fill();
 
-    // chest detail
+    // chest detail — drawn in a horizontally scaled space so every armour style
+    // keeps its embroidery while the torso widens or narrows.
+    ctx.save();
+    ctx.scale(bodyDef.torso, 1);
     if (armor === 'medieval') {
       ctx.fillStyle = outfit;
       ctx.beginPath();
@@ -3677,14 +3904,17 @@ export class Renderer {
       ctx.stroke();
     }
 
-    // pauldrons
+    ctx.restore();
+
+    // pauldrons sit on the shoulder line, which the body build moves outwards
     const pauldron = armor === 'royal' ? '#d6b268' : armor === 'tribal' ? '#8a6238' : armor === 'modern' ? '#46505a' : armor === 'ashen' ? '#574d44' : '#8b99a5';
+    const shoulderX = 12 * bodyDef.shoulder;
     ctx.fillStyle = pauldron;
     ctx.beginPath();
-    ctx.ellipse(-12, -38 + bob, 7, 5, -0.25, 0, Math.PI * 2);
+    ctx.ellipse(-shoulderX, -38 + bob, 7 * bodyDef.shoulder, 5, -0.25, 0, Math.PI * 2);
     ctx.fill();
     ctx.beginPath();
-    ctx.ellipse(12, -38 + bob, 7, 5, 0.25, 0, Math.PI * 2);
+    ctx.ellipse(shoulderX, -38 + bob, 7 * bodyDef.shoulder, 5, 0.25, 0, Math.PI * 2);
     ctx.fill();
 
     // head and racial features
@@ -3720,15 +3950,28 @@ export class Renderer {
       ctx.fill();
     }
 
-    // face
+    // hair silhouette behind the head, then the face itself
+    this.drawHair(ctx, 'back', { def: hairDef, color: hairColor, bob });
+    const faceW = 18 * faceDef.width;
+    const faceH = 17 * faceDef.height;
+    const faceX = -faceW / 2;
+    const faceTop = -55 + bob - (faceH - 17) * 0.45;
     ctx.fillStyle = skin;
-    rr(ctx, -9, -55 + bob, 18, 17, 7);
+    rr(ctx, faceX, faceTop, faceW, faceH, 7 * faceDef.jaw);
     ctx.fill();
-    // eyes
-    ctx.fillStyle = eye;
-    ctx.fillRect(1, -47 + bob, 5, 2);
+    // jaw shadow hints at the chosen chin without changing the hitbox
+    ctx.fillStyle = 'rgba(0,0,0,0.13)';
+    rr(ctx, faceX + faceW * 0.18, faceTop + faceH * 0.66, faceW * 0.64, faceH * 0.28, 4 * faceDef.jaw);
+    ctx.fill();
+    // eyes use the chosen iris colour, falling back to the racial eye
+    const eyeY = faceTop + faceH * 0.45;
+    ctx.fillStyle = eyeColor;
+    ctx.fillRect(1, eyeY, 4.6, 2);
     ctx.fillStyle = 'rgba(20,16,14,0.55)';
-    ctx.fillRect(-7, -47 + bob, 5, 1.4);
+    ctx.fillRect(-6.4, eyeY, 4.6, 1.4);
+    // fringe / cap, drawn before headgear so helmets hide it naturally
+    this.drawHair(ctx, 'front', { def: hairDef, color: hairColor, bob });
+    this.drawFaceMark(ctx, mark, { outfit, faceX, faceW, faceTop, faceH });
 
     // tusks / horns / headgear
     if (race.id === 'orc') {

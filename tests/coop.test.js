@@ -36,6 +36,10 @@ import {
   coopSocketUrl,
   sanitizeRoomCode,
   COOP_TICK_HZ,
+  sanitizeCoopLook,
+  COOP_DEFAULT_LOOK,
+  normalizeRelay,
+  coopRelayFromLocation,
 } from '../src/coop.js';
 
 function sampleState(t = 1) {
@@ -284,4 +288,74 @@ test('memory transport and CoopClient exchange join and snapshots', () => {
   assert.equal(sanitizeRoomCode(' ab-c 12 '), 'ABC12');
   assert.equal(sanitizeRoomCode(''), 'LOBBY');
   assert.match(coopSocketUrl('http://127.0.0.1:4300', 'ABCDE'), /^ws:\/\/127\.0\.0\.1:4300\/ws\?room=ABCDE$/);
+});
+
+// ── Update XXXVII: online relay + synchronized guard appearance ────────────
+test('relay normalisation accepts bare hosts, origins and websocket URLs', () => {
+  assert.equal(normalizeRelay('http://127.0.0.1:4300'), 'http://127.0.0.1:4300');
+  assert.equal(normalizeRelay('192.168.1.7:4300'), 'http://192.168.1.7:4300');
+  assert.equal(normalizeRelay('https://relay.example.com/'), 'https://relay.example.com');
+  assert.equal(normalizeRelay('wss://relay.example.com/ws'), 'https://relay.example.com');
+  assert.equal(normalizeRelay('   '), 'http://127.0.0.1:4300');
+  assert.equal(normalizeRelay('ftp://relay.example.com'), '');
+  assert.equal(normalizeRelay('not a url'), '');
+
+  // A page served over https must talk to the relay over wss, never ws.
+  assert.equal(coopSocketUrl('https://relay.example.com', 'ABCDE'), 'wss://relay.example.com/ws?room=ABCDE');
+  assert.equal(coopSocketUrl('192.168.1.7:4300', 'ABC DE'), 'ws://192.168.1.7:4300/ws?room=ABC%20DE');
+  assert.equal(coopRelayFromLocation('http://10.0.0.5:4300/index.html'), 'http://10.0.0.5:4300');
+  assert.equal(coopRelayFromLocation('file:///C:/game/index.html'), 'http://127.0.0.1:4300');
+});
+
+test('every lobby player carries a sanitized look for the other peers', () => {
+  const lobby = createLobby({
+    hostName: 'Sera',
+    appearance: { race: 'elf', face: 'sharp', body: 'slim', hair: 'braid', hairColor: '#D9D4C8', eyes: 'red', mark: 'scar' },
+  });
+  assert.equal(lobby.players[0].appearance.face, 'sharp');
+  assert.equal(lobby.players[0].appearance.body, 'slim');
+  assert.equal(lobby.players[0].appearance.hair, 'braid');
+  assert.equal(lobby.players[0].appearance.hairColor, '#d9d4c8');
+  assert.equal(lobby.players[0].appearance.eyes, COOP_DEFAULT_LOOK.eyes, 'non-hex colours fall back');
+  assert.equal(lobby.players[0].appearance.mark, 'scar');
+
+  const joined = joinLobby(lobby, { name: 'Karn', appearance: { race: 'orc', body: 'heavy', hair: 'mohawk', mark: 'paint' } });
+  assert.ok(joined.ok);
+  assert.equal(joined.player.appearance.body, 'heavy');
+  assert.equal(joined.player.appearance.hair, 'mohawk');
+  assert.equal(joined.player.appearance.mark, 'paint');
+});
+
+test('sanitizeCoopLook never lets an unknown id or colour reach the canvas', () => {
+  const look = sanitizeCoopLook({ race: 'dragon', armor: 'spacesuit', face: 'triangle', body: 'blob', hair: 'spaghetti', mark: 'laser', skin: 'black', outfit: '#12345' });
+  for (const field of ['race', 'armor', 'face', 'body', 'hair', 'mark']) {
+    assert.equal(look[field], COOP_DEFAULT_LOOK[field], field);
+  }
+  for (const field of ['skin', 'outfit', 'hairColor', 'eyes']) {
+    assert.match(look[field], /^#[0-9a-f]{6}$/);
+  }
+  assert.deepEqual(sanitizeCoopLook(null), COOP_DEFAULT_LOOK);
+});
+
+test('snapshot interpolation smooths every player, not only the first', () => {
+  const a = {
+    t: 1,
+    players: [
+      { slot: 0, x: 100, y: 400, hp: 100, maxHp: 100, stateCode: 0, facing: 1 },
+      { slot: 1, x: 300, y: 400, hp: 90, maxHp: 100, stateCode: 0, facing: 1 },
+    ],
+    enemies: [],
+  };
+  const b = {
+    t: 2,
+    players: [
+      { slot: 0, x: 200, y: 400, hp: 100, maxHp: 100, stateCode: 0, facing: 1 },
+      { slot: 1, x: 400, y: 400, hp: 90, maxHp: 100, stateCode: 0, facing: 1 },
+    ],
+    enemies: [],
+  };
+  const mid = interpolateSnapshots(a, b, 0.5);
+  assert.equal(mid.players.length, 2);
+  assert.equal(mid.players[0].x, 150);
+  assert.equal(mid.players[1].x, 350);
 });

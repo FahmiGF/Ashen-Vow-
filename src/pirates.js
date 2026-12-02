@@ -1,6 +1,7 @@
 // Ashen Vow — Pirate Tide: Open Sea
 // Pure, deterministic naval combat and open-world sailing. No DOM access.
 // The browser shell owns input, persistence, audio and screen flow.
+import { blenderBackdropForMode, loadBlenderImage } from './blender_assets.js';
 
 export const PIRATE_VERSION = '1.0.0';
 export const PIRATE_WORLD_W = 3200;
@@ -1130,6 +1131,14 @@ function drawSeaBackground(ctx, width, height, time) {
   }
   ctx.fillStyle = cached.gradient;
   ctx.fillRect(0, 0, width, height);
+  // Blender EEVEE moon-and-flagship diorama, drawn under the procedural waves.
+  const backdrop = loadBlenderImage(blenderBackdropForMode('pirate'));
+  if (backdrop) {
+    ctx.save();
+    ctx.globalAlpha = 0.34;
+    ctx.drawImage(backdrop, 0, 0, width, height);
+    ctx.restore();
+  }
   ctx.save();
   ctx.globalAlpha = 0.16;
   ctx.strokeStyle = '#9ac8c1';

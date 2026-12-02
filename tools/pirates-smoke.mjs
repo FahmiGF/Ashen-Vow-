@@ -112,7 +112,7 @@ async function main() {
       hasBattle: !!document.getElementById('pirate-battle'),
     }))()`);
     check(bootState.hasPirate && bootState.hasScreen && bootState.hasBattle, 'Pirate Tide screens exist');
-    check(/0\.36\./.test(`${bootState.version} ${bootState.title}`), `boots v0.36.0 (${bootState.title})`);
+    check(/v\d+\.\d+\.\d+/.test(`${bootState.version} ${bootState.title}`), `boots a versioned build (${bootState.title})`);
 
     const hub = await evaluate(`(() => {
       const A = window.__ashen;

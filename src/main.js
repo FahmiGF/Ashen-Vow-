@@ -18,6 +18,12 @@ import {
   OUTFITS,
   SKIN_TONES,
   OUTFIT_COLORS,
+  FACES,
+  BODIES,
+  HAIRS,
+  HAIR_COLORS,
+  EYE_COLORS,
+  FACE_MARKS,
   DEFAULT_APPEARANCE,
 } from './core.js';
 import { Renderer } from './render.js';
@@ -766,6 +772,24 @@ import {
   storeSummary,
 } from './store.js';
 import {
+  BLENDER_CHARACTER_ASSETS,
+  BLENDER_BOSS_ASSETS,
+  BLENDER_TOWER_ASSETS,
+  BLENDER_BACKDROP_ASSETS,
+  BLENDER_SCENERY_ASSETS,
+  blenderCharacterRender,
+  blenderBossAsset,
+  blenderBossRender,
+  blenderTowerRender,
+} from './blender_assets.js';
+import {
+  BossPortrait3D,
+  PORTRAIT_MODES,
+  PORTRAIT_MODE_LABELS,
+  sanitizePortraitMode,
+  portraitPresentation,
+} from './boss_portrait.js';
+import {
   LABYRINTH_VERSION,
   LABYRINTH_NAME,
   LABYRINTH_MODES,
@@ -1016,6 +1040,9 @@ import {
   decodeSnapshot,
   SnapshotInterpolator,
   partyScaling,
+  normalizeRelay,
+  coopRelayFromLocation,
+  sanitizeCoopLook,
 } from './coop.js';
 
 const $ = (id) => document.getElementById(id);
@@ -1203,6 +1230,13 @@ let labCoop = {
   selfId: '',
   interpolator: new SnapshotInterpolator({ delay: 0.12 }),
   peers: {},
+  relay: '',
+  latency: -1,
+  pingAt: 0,
+  pingSent: 0,
+  attempts: 0,
+  reconnectTimer: null,
+  autoReconnect: true,
 };
 const LAB_CHECKPOINT_KEY = 'ashen-vow-labyrinth-checkpoint-v1';
 let game3D = null;
@@ -4238,12 +4272,20 @@ function sanitizeCharacter(raw) {
   const characterId = CHARACTERS[source.characterId] ? source.characterId : 'sera';
   const race = RACES[source.race] ? source.race : 'human';
   const armor = OUTFITS[source.armor] ? source.armor : 'medieval';
+  const pick = (table, value, fallback) => (table[value] ? value : fallback);
+  const hex = (value, fallback) => (typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value) ? value : fallback);
   return {
     characterId,
     race,
     armor,
     skin: SKIN_TONES.includes(source.skin) ? source.skin : RACES[race].skin,
     outfit: OUTFIT_COLORS.includes(source.outfit) ? source.outfit : OUTFITS[armor].color,
+    face: pick(FACES, source.face, DEFAULT_APPEARANCE.face),
+    body: pick(BODIES, source.body, DEFAULT_APPEARANCE.body),
+    hair: pick(HAIRS, source.hair, DEFAULT_APPEARANCE.hair),
+    hairColor: hex(source.hairColor, DEFAULT_APPEARANCE.hairColor),
+    eyes: hex(source.eyes, RACES[race].eye || DEFAULT_APPEARANCE.eyes),
+    mark: pick(FACE_MARKS, source.mark, DEFAULT_APPEARANCE.mark),
   };
 }
 
@@ -4529,11 +4571,28 @@ function setCharacter(next) {
   character = sanitizeCharacter({ ...character, ...next });
   saveCharacter();
   applyCharacterToGame();
+  syncCoopLook();
   if (renderer && typeof renderer.triggerPreviewSparkle === 'function') {
     renderer.triggerPreviewSparkle(36);
   }
   audio.play('sparkle');
   if (menuView === 'character') buildCharacterScreen();
+}
+
+/** Push a changed face/body/hair to the party so teammates update immediately. */
+function syncCoopLook() {
+  if (!labCoop.transport?.connected || !labCoop.role) return;
+  const look = characterLook();
+  if (labCoop.role === 'host') {
+    if (!labCoop.lobby) return;
+    labCoop.lobby = {
+      ...labCoop.lobby,
+      players: labCoop.lobby.players.map((player) => (player.host ? { ...player, appearance: look } : player)),
+    };
+    labCoopSend({ type: 'lab_lobby', lobby: { ...labCoop.lobby, password: labCoop.lobby.password ? '*' : '' } });
+  } else {
+    labCoopSend({ type: 'lab_look', appearance: look });
+  }
 }
 
 function applyCharacterToGame() {
@@ -4544,6 +4603,12 @@ function applyCharacterToGame() {
     skin: character.skin,
     outfit: character.outfit,
     armor: character.armor,
+    face: character.face,
+    body: character.body,
+    hair: character.hair,
+    hairColor: character.hairColor,
+    eyes: character.eyes,
+    mark: character.mark,
   });
   const plate = document.querySelector('#hud .char-name');
   if (plate) plate.textContent = CHARACTERS[character.characterId]?.name || 'The Oathbound';
@@ -9000,7 +9065,7 @@ function buildWaveDefenseScreen() {
   const towers = $('wd-towers');
   if (towers) {
     towers.innerHTML = WAVE_DEFENSE_TOWERS.map((tower) => `<button class="wd-tower-card${tower.id === wdSelectedTowerId ? ' active' : ''}" type="button" data-wd-tower="${tower.id}" style="--tower-color:${tower.color}">
-      <span class="wt-top"><img class="wt-icon" src="${waveDefenseTowerIconDataUrl(tower.id)}" alt="${esc(tower.name)}" /><strong>${esc(tower.name)}</strong></span>
+      <span class="wt-top"><img class="wt-icon" src="${blenderTowerRender(tower.id) || waveDefenseTowerIconDataUrl(tower.id)}" onerror="this.src='${waveDefenseTowerIconDataUrl(tower.id)}'" alt="${esc(tower.name)}" /><strong>${esc(tower.name)}</strong></span>
       <em>${tower.cost} EMAS</em>
       <span>${esc(tower.desc)}</span>
       <span class="wt-stats">DMG ${tower.damage} · RANGE ${tower.range} · ${tower.rate.toFixed(2)}/s${tower.splash ? ` · AREA ${tower.splash}` : ''}</span>
@@ -9016,7 +9081,7 @@ function buildWaveDefensePalette() {
   const palette = $('wd-palette');
   if (!palette) return;
   palette.innerHTML = WAVE_DEFENSE_TOWERS.map((tower) => `<button type="button" data-wd-tower="${tower.id}" style="--tower-color:${tower.color}">
-    <img class="wp-icon" src="${waveDefenseTowerIconDataUrl(tower.id)}" alt="${esc(tower.name)}" /><span class="wp-name">${esc(tower.name)}</span><span class="wp-cost">${tower.cost}</span>
+    <img class="wp-icon" src="${blenderTowerRender(tower.id) || waveDefenseTowerIconDataUrl(tower.id)}" onerror="this.src='${waveDefenseTowerIconDataUrl(tower.id)}'" alt="${esc(tower.name)}" /><span class="wp-name">${esc(tower.name)}</span><span class="wp-cost">${tower.cost}</span>
   </button>`).join('');
   wdSelectionKey = '';
   wdFeedKey = '';
@@ -9225,7 +9290,7 @@ function updateWaveDefenseHud(force = false) {
       const def = WAVE_DEFENSE_TOWER_BY_ID[tower.towerId];
       const cost = waveDefenseUpgradeCost(tower);
       const maxed = tower.level >= 3;
-      selection.innerHTML = `<div class="ws-line"><img class="ws-icon" src="${waveDefenseTowerIconDataUrl(def.id)}" alt="${esc(def.name)}" /><strong>${esc(def.name)} · POS ${tower.slot + 1}</strong><span>LEVEL ${tower.level}/3</span><em>${def.cost} emas</em></div>
+      selection.innerHTML = `<div class="ws-line"><img class="ws-icon" src="${blenderTowerRender(def.id) || waveDefenseTowerIconDataUrl(def.id)}" onerror="this.src='${waveDefenseTowerIconDataUrl(def.id)}'" alt="${esc(def.name)}" /><strong>${esc(def.name)} · POS ${tower.slot + 1}</strong><span>LEVEL ${tower.level}/3</span><em>${def.cost} emas</em></div>
         <p>${esc(def.desc)}</p>
         <div class="wd-selection-actions">
           <button type="button" data-wd-action="upgrade" ${maxed || m.gold < cost ? 'disabled' : ''}>${maxed ? 'LEVEL MAKSIMUM' : `TINGKATKAN · ${cost} EMAS`}</button>
@@ -9233,7 +9298,7 @@ function updateWaveDefenseHud(force = false) {
         </div>`;
     } else {
       const def = WAVE_DEFENSE_TOWER_BY_ID[m.buildTowerId];
-      selection.innerHTML = `<div class="ws-line">${def ? `<img class="ws-icon" src="${waveDefenseTowerIconDataUrl(def.id)}" alt="${esc(def.name)}" />` : ''}<strong>POS ${m.selectedSlot >= 0 ? m.selectedSlot + 1 : '—'}</strong><span>${def?.name || 'PILIH MENARA'}</span><em>${def?.cost || 0} emas</em></div>
+      selection.innerHTML = `<div class="ws-line">${def ? `<img class="ws-icon" src="${blenderTowerRender(def.id) || waveDefenseTowerIconDataUrl(def.id)}" onerror="this.src='${waveDefenseTowerIconDataUrl(def.id)}'" alt="${esc(def.name)}" />` : ''}<strong>POS ${m.selectedSlot >= 0 ? m.selectedSlot + 1 : '—'}</strong><span>${def?.name || 'PILIH MENARA'}</span><em>${def?.cost || 0} emas</em></div>
         <p>Klik pos kosong untuk membangun. Pilih menara di panel kiri, lalu klik pos di sepanjang jalan.</p>
         <div class="wd-selection-actions"><button type="button" data-wd-action="hint" disabled>MENUNGGU POS</button></div>`;
     }
@@ -11710,6 +11775,20 @@ function buildCharacterScreen() {
       <button class="char-swatch${color === character.outfit ? ' active' : ''}" type="button" data-outfit="${color}" aria-label="Warna pakaian ${i + 1}" aria-pressed="${color === character.outfit}" style="--sw:${color}"></button>`,
   ).join('');
 
+  const chipRow = (table, field, attr) => Object.values(table)
+    .map((entry) => `<button class="char-chip${entry.id === character[field] ? ' active' : ''}" type="button" ${attr}="${entry.id}" aria-pressed="${entry.id === character[field]}">${entry.name}</button>`)
+    .join('');
+  const swatchRow = (colors, field, attr, label) => colors
+    .map((color, i) => `<button class="char-swatch${color === character[field] ? ' active' : ''}" type="button" ${attr}="${color}" aria-label="${label} ${i + 1}" aria-pressed="${color === character[field]}" style="--sw:${color}"></button>`)
+    .join('');
+
+  if ($('char-faces')) $('char-faces').innerHTML = chipRow(FACES, 'face', 'data-face');
+  if ($('char-bodies')) $('char-bodies').innerHTML = chipRow(BODIES, 'body', 'data-body');
+  if ($('char-hairs')) $('char-hairs').innerHTML = chipRow(HAIRS, 'hair', 'data-hair');
+  if ($('char-marks')) $('char-marks').innerHTML = chipRow(FACE_MARKS, 'mark', 'data-mark');
+  if ($('char-hair-colors')) $('char-hair-colors').innerHTML = swatchRow(HAIR_COLORS, 'hairColor', 'data-hair-color', 'Warna rambut');
+  if ($('char-eyes')) $('char-eyes').innerHTML = swatchRow(EYE_COLORS, 'eyes', 'data-eye-color', 'Warna mata');
+
   const c = ALL_SELECTABLE_CLASSES[character.characterId] || CHARACTERS.sera;
   $('char-name').textContent = c.name;
   $('char-title').textContent = c.title;
@@ -11730,6 +11809,10 @@ function buildCharacterScreen() {
   }
   $('char-race-desc').textContent = RACES[character.race]?.desc || '';
   $('char-armor-desc').textContent = OUTFITS[character.armor]?.desc || '';
+  if ($('char-face-desc')) $('char-face-desc').textContent = FACES[character.face]?.desc || '';
+  if ($('char-body-desc')) $('char-body-desc').textContent = BODIES[character.body]?.desc || '';
+  if ($('char-hair-desc')) $('char-hair-desc').textContent = HAIRS[character.hair]?.desc || '';
+  if ($('char-mark-desc')) $('char-mark-desc').textContent = FACE_MARKS[character.mark]?.desc || '';
   buildSkillPanel();
 
   roster.querySelectorAll('[data-char]').forEach((btn) => {
@@ -11773,15 +11856,29 @@ function buildCharacterScreen() {
     btn.addEventListener('click', () => setCharacter({ outfit: btn.dataset.outfit }));
   });
 
+  const bindChips = (id, attr, field) => $(id)?.querySelectorAll(`[${attr}]`).forEach((btn) => {
+    btn.addEventListener('click', () => setCharacter({ [field]: btn.getAttribute(attr) }));
+  });
+  bindChips('char-faces', 'data-face', 'face');
+  bindChips('char-bodies', 'data-body', 'body');
+  bindChips('char-hairs', 'data-hair', 'hair');
+  bindChips('char-marks', 'data-mark', 'mark');
+  bindChips('char-hair-colors', 'data-hair-color', 'hairColor');
+  bindChips('char-eyes', 'data-eye-color', 'eyes');
+
   const canvas = $('char-preview');
   if (canvas) {
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     const cssW = canvas.clientWidth || 260;
     const cssH = canvas.clientHeight || 330;
-    if (previewDpr !== dpr) {
+    // Resize whenever the element or the pixel ratio changes, not only when the
+    // DPR changes: otherwise a window resize leaves a stretched, blurry preview.
+    const targetW = Math.round(cssW * dpr);
+    const targetH = Math.round(cssH * dpr);
+    if (previewDpr !== dpr || canvas.width !== targetW || canvas.height !== targetH) {
       previewDpr = dpr;
-      canvas.width = Math.round(cssW * dpr);
-      canvas.height = Math.round(cssH * dpr);
+      canvas.width = targetW;
+      canvas.height = targetH;
     }
     previewCtx = canvas.getContext('2d');
     previewCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -13292,6 +13389,144 @@ function speakDialogueLine() {
   void playBossLine(dialogueMeta?.kind, dialogueMeta?.phase || 'intro', dialogueIndex, line);
 }
 
+// ── animated boss portrait (Blender GLB clips) ───────────────────────────
+const BOSS_PORTRAIT_SAVE_KEY = 'ashen-vow-bossportrait-v1';
+const PORTRAIT_REDUCED_QUERY = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+  ? window.matchMedia('(prefers-reduced-motion: reduce)')
+  : null;
+let bossPortrait3D = null;
+let bossPortraitKind = '';
+// auto → off → on: one click from the default disables the animation.
+let bossPortraitMode = loadBossPortraitMode();
+
+function loadBossPortraitMode() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(BOSS_PORTRAIT_SAVE_KEY) || 'null');
+    return sanitizePortraitMode(raw?.mode);
+  } catch {
+    return 'auto';
+  }
+}
+
+function saveBossPortraitMode() {
+  try {
+    localStorage.setItem(BOSS_PORTRAIT_SAVE_KEY, JSON.stringify({ schema: 1, mode: bossPortraitMode }));
+  } catch {
+    // Private mode: the in-memory choice still applies for this session.
+  }
+}
+
+function prefersReducedMotion() {
+  return Boolean(PORTRAIT_REDUCED_QUERY?.matches);
+}
+
+function bossPortraitPresentation() {
+  return portraitPresentation(bossPortraitMode, prefersReducedMotion());
+}
+
+function updateBossPortraitButton() {
+  const btn = $('btn-dialogue-portrait');
+  if (!btn) return;
+  const effective = bossPortraitPresentation();
+  btn.textContent = `3D: ${PORTRAIT_MODE_LABELS[bossPortraitMode]}`;
+  btn.dataset.mode = bossPortraitMode;
+  btn.setAttribute('aria-pressed', effective.use3d && effective.animate ? 'true' : 'false');
+  btn.title = bossPortraitMode === 'off'
+    ? 'Potret 3D mati — memakai render PNG.'
+    : bossPortraitMode === 'on'
+      ? 'Potret 3D selalu beranimasi (Idle + Attack).'
+      : effective.animate
+        ? 'Potret 3D mengikuti sistem: animasi aktif. Klik untuk mematikan.'
+        : 'Preferensi gerak dikurangi: potret 3D tampil diam. Klik untuk mengaktifkan animasi.';
+}
+
+function setBossPortraitMode(mode) {
+  bossPortraitMode = sanitizePortraitMode(mode);
+  saveBossPortraitMode();
+  updateBossPortraitButton();
+  if (dialogueOpen) updateDialoguePortrait();
+  return bossPortraitMode;
+}
+
+function cycleBossPortraitMode() {
+  const i = PORTRAIT_MODES.indexOf(bossPortraitMode);
+  return setBossPortraitMode(PORTRAIT_MODES[(i + 1) % PORTRAIT_MODES.length]);
+}
+
+function hideBossPortrait3D() {
+  bossPortrait3D?.hide();
+  bossPortraitKind = '';
+  $('dialogue-portrait-canvas')?.classList.add('hidden');
+  $('dialogue-portrait')?.classList.add('hidden');
+}
+
+function updateDialoguePortrait() {
+  const img = $('dialogue-portrait');
+  const canvas = $('dialogue-portrait-canvas');
+  if (!img || !canvas) return;
+  const kind = dialogueMeta?.kind;
+  const asset = kind ? blenderBossAsset(kind) : null;
+  const src = kind ? blenderBossRender(kind) : null;
+  if (src) {
+    if (img.getAttribute('src') !== src) img.src = src;
+    img.alt = dialogueMeta?.name || 'Boss';
+  } else {
+    img.removeAttribute('src');
+  }
+  const effective = bossPortraitPresentation();
+  if (!asset || !effective.use3d) {
+    bossPortrait3D?.hide();
+    canvas.classList.add('hidden');
+    img.classList.toggle('hidden', !src);
+    return;
+  }
+  if (!bossPortrait3D) {
+    const element = $('dialogue-portrait-canvas');
+    if (!element) return;
+    bossPortrait3D = new BossPortrait3D(element);
+  }
+  if (bossPortraitKind !== asset.kind) {
+    bossPortraitKind = asset.kind;
+    bossPortrait3D.hide();
+    // Keep the committed PNG visible until the GLB has drawn its first frame.
+    img.classList.remove('hidden');
+    canvas.classList.add('hidden');
+    bossPortrait3D.show(asset.glb, { animate: effective.animate }).then((ok) => {
+      const current = bossPortraitPresentation();
+      if (!ok || !dialogueOpen || bossPortraitKind !== asset.kind || !current.use3d) return;
+      bossPortrait3D.reveal();
+      bossPortrait3D.setAnimate(current.animate);
+      img.classList.add('hidden');
+      canvas.classList.remove('hidden');
+    });
+    return;
+  }
+  if (bossPortrait3D.failed) {
+    canvas.classList.add('hidden');
+    img.classList.toggle('hidden', !src);
+    return;
+  }
+  if (!bossPortrait3D.ready) {
+    if (src) img.classList.remove('hidden');
+    canvas.classList.add('hidden');
+    return;
+  }
+  bossPortrait3D.reveal();
+  bossPortrait3D.setAnimate(effective.animate);
+  img.classList.add('hidden');
+  canvas.classList.remove('hidden');
+}
+
+$('btn-dialogue-portrait')?.addEventListener('click', (event) => {
+  event.stopPropagation();
+  cycleBossPortraitMode();
+});
+updateBossPortraitButton();
+PORTRAIT_REDUCED_QUERY?.addEventListener?.('change', () => {
+  updateBossPortraitButton();
+  if (dialogueOpen) updateDialoguePortrait();
+});
+
 function renderDialogue() {
   const screen = $('dialogue-screen');
   if (!screen) return;
@@ -13304,6 +13539,7 @@ function renderDialogue() {
   }
   $('dialogue-phase').textContent = DIALOGUE_PHASE_LABEL[dialogueMeta?.phase] || 'SUMPAH';
   $('dialogue-name').textContent = dialogueMeta?.name || '';
+  updateDialoguePortrait();
   $('dialogue-speaker').textContent = line.speaker || dialogueMeta?.name || '';
   $('dialogue-line').textContent = line.text || '';
   $('dialogue-counter').textContent = `${dialogueIndex + 1} / ${dialogueLines.length}`;
@@ -13316,6 +13552,8 @@ function advanceDialogue() {
   if (dialogueIndex >= dialogueLines.length) closeDialogue();
   else {
     renderDialogue();
+    // Each new line is a beat: play the Blender Attack clip once, then Idle.
+    bossPortrait3D?.playAttack();
     speakDialogueLine();
   }
 }
@@ -13326,6 +13564,7 @@ function closeDialogue(silent = false) {
   dialogueLines = [];
   dialogueIndex = 0;
   dialogueMeta = null;
+  hideBossPortrait3D();
   const screen = $('dialogue-screen');
   if (screen) screen.classList.add('hidden');
   if (!silent && wasOpen) {
@@ -13930,6 +14169,55 @@ function showCoop() {
   showLabyrinth('coop');
 }
 
+// ── co-op relay configuration ─────────────────────────────────────────────
+// The relay is the little Node server that carries room messages. A page served
+// by that same server defaults to its own origin; a page served from anywhere
+// else (static host, itch bundle, CDN) can point at it explicitly. The choice is
+// device-local UI state, never campaign progress.
+const COOP_RELAY_KEY = 'ashen-vow-coop-v1';
+
+function loadCoopRelay() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(COOP_RELAY_KEY) || '{}');
+    return typeof raw.relay === 'string' ? raw.relay : '';
+  } catch {
+    return '';
+  }
+}
+
+function saveCoopRelay(relay) {
+  if (!relay) return;
+  try {
+    localStorage.setItem(COOP_RELAY_KEY, JSON.stringify({ relay }));
+  } catch {
+    /* storage unavailable */
+  }
+}
+
+function coopRelayDefault() {
+  const fromQuery = new URLSearchParams(window.location.search).get('relay');
+  if (fromQuery) {
+    const normalized = normalizeRelay(fromQuery, '');
+    if (normalized) return normalized;
+  }
+  return normalizeRelay(loadCoopRelay(), '') || coopRelayFromLocation(window.location.href);
+}
+
+function characterLook() {
+  return sanitizeCoopLook({
+    race: character.race,
+    armor: character.armor,
+    skin: character.skin,
+    outfit: character.outfit,
+    face: character.face,
+    body: character.body,
+    hair: character.hair,
+    hairColor: character.hairColor,
+    eyes: character.eyes,
+    mark: character.mark,
+  });
+}
+
 function showLabyrinth(tab = 'run') {
   cancelPrologue();
   started = false;
@@ -14015,9 +14303,22 @@ function buildLabyrinthScreen() {
       <div class="lab-table">${rows.length ? rows.map((row) => `<div class="lab-row"><b>#${row.position}</b><span>SIKLUS ${row.cycle}</span><span>${row.bosses} BOS</span><span>${row.enemies} MUSUH</span><span>${Math.round(row.time)}s</span><em>${row.modeId}${row.checkpointed ? ' · CP' : ''}</em></div>`).join('') : '<p class="micro">Belum ada run yang tercatat.</p>'}</div>
       <p class="micro">Discovery · ${discoverySummary(p).zones} zona · ${discoverySummary(p).bosses} bos · ${discoverySummary(p).items} barang · ${discoverySummary(p).synergies} sinergi.</p>`;
   } else {
+    // Keep whatever the player has typed if the panel re-renders (status or
+    // latency updates must not wipe a room code halfway through typing it).
+    const live = (id) => $(id)?.value;
+    if (typeof live('lab-room-code') === 'string') labCoop.codeInput = live('lab-room-code');
+    if (typeof live('lab-room-pass') === 'string') labCoop.passInput = live('lab-room-pass');
+    if (typeof live('lab-start-room') === 'string') labCoop.startInput = live('lab-start-room');
+    if (typeof live('lab-relay') === 'string') labCoop.relayInput = live('lab-relay');
     const lobby = labCoop.lobby;
     const party = lobby?.players || [];
     const activeMode = labCoop.runMode || coopRunMode;
+    const relayShown = labCoop.relayInput || labCoop.relay || coopRelayDefault();
+    const relayLabel = relayShown.replace(/^https?:\/\//, '');
+    const localRelay = /^(?:https?:\/\/)?(?:127\.0\.0\.1|localhost|\[::1\])(?::|$)/i.test(relayShown);
+    const connected = !!labCoop.transport?.connected;
+    const latencyLabel = labCoop.latency >= 0 ? `${labCoop.latency} ms` : (connected ? '…' : '—');
+    const startValue = labCoop.startInput ?? (Number(labCoop.campaignStart) || 0);
     body.innerHTML = `
       <div class="lab-coop-panel">
         <p class="eyebrow">PARTY · 2–4 PENJAGA · HOST AUTHORITATIVE</p>
@@ -14028,20 +14329,30 @@ function buildLabyrinthScreen() {
             </button>`).join('')}
         </div>
         <div class="lab-coop-fields">
-          <label>ROOM CODE<input id="lab-room-code" maxlength="8" placeholder="KOSONG = ACAK" value="${esc(labCoop.code || '')}" /></label>
-          <label>KATA SANDI<input id="lab-room-pass" type="password" placeholder="opsional" /></label>
-          <label>START ROOM<input id="lab-start-room" type="number" min="0" max="${ALL_ROOMS.length - 1}" value="${Number(labCoop.campaignStart) || 0}" /></label>
+          <label class="lab-coop-relay-field">RELAY SERVER<input id="lab-relay" placeholder="http://127.0.0.1:4300" value="${esc(relayShown)}" spellcheck="false" autocapitalize="off" /></label>
+          <label>ROOM CODE<input id="lab-room-code" maxlength="8" placeholder="KOSONG = ACAK" value="${esc(labCoop.codeInput ?? labCoop.code ?? '')}" spellcheck="false" autocapitalize="characters" /></label>
+          <label>KATA SANDI<input id="lab-room-pass" type="password" placeholder="opsional" value="${esc(labCoop.passInput || '')}" /></label>
+          <label>START ROOM<input id="lab-start-room" type="number" min="0" max="${ALL_ROOMS.length - 1}" value="${esc(String(startValue))}" /></label>
         </div>
         <div class="lab-coop-actions">
           <button class="btn btn-primary btn-compact" type="button" data-lab-action="host">HOST PARTY</button>
           <button class="btn btn-ghost btn-compact" type="button" data-lab-action="join">JOIN PARTY</button>
+          <button class="btn btn-ghost btn-compact" type="button" data-lab-action="reconnect" ${labCoop.code ? '' : 'disabled'}>SAMBUNG ULANG</button>
+          ${labCoop.code ? `<button class="btn btn-ghost btn-compact" type="button" data-lab-action="copy-code">SALIN KODE</button>` : ''}
           <button class="btn btn-ghost btn-compact" type="button" data-lab-action="leave">PUTUSKAN</button>
           ${labCoop.role === 'host' ? '<button class="btn btn-primary btn-compact" type="button" data-lab-action="start-coop">MULAI SESSION</button>' : ''}
         </div>
         <p class="lab-coop-status ${labCoop.error ? 'error' : ''}">${labCoop.status || 'Belum tersambung. Host membuat room; pemain lain memasukkan kode yang sama.'}</p>
+        <div class="lab-coop-meta">
+          <span>RELAY <b>${esc(relayLabel)}</b></span>
+          <span>PING <b>${latencyLabel}</b></span>
+          <span>ROOM <b>${esc(labCoop.code || '—')}</b></span>
+          <span>SLOT <b>${party.length}/${COOP_MAX_PLAYERS}</b></span>
+          <span>STATUS <b>${connected ? (labCoop.role === 'host' ? 'HOST' : 'TAMU') : 'OFFLINE'}</b></span>
+        </div>
         <div class="lab-party">${party.map((player) => `<span class="lab-party-slot ${player.leader ? 'leader' : ''}"><b>${esc(player.name)}</b><em>${player.classId}</em><i>${player.ready || player.leader ? 'SIAP' : 'MENUNGGU'}</i></span>`).join('') || '<span class="lab-party-slot empty">SLOT KOSONG</span>'}</div>
-        <p class="micro">${COOP_MAX_PLAYERS} slot · musuh diskalakan (${partyScaling(Math.max(1, party.length)).hp}× HP). Snapshot 20 Hz, input 20 Hz, delta terkuantisasi. Revive dengan menahan INTERACT di dekat kawan yang tumbang.</p>
-        <p class="micro">Untuk LAN, jalankan server dengan <kbd>HOST=0.0.0.0</kbd> lalu bagikan alamat host dan room code.</p>
+        <p class="micro">${COOP_MAX_PLAYERS} slot · musuh diskalakan (${partyScaling(Math.max(1, party.length)).hp}× HP). Snapshot 20 Hz, input 20 Hz, delta terkuantisasi, keepalive 15 s + sambung ulang otomatis. Revive dengan menahan INTERACT di dekat kawan yang tumbang.</p>
+        ${localRelay && !connected ? '<p class="micro">Relay ini hanya terjangkau dari mesin ini. Untuk LAN jalankan <kbd>npm run host</kbd> lalu isi <kbd>http://&lt;ip-lokal&gt;:4300</kbd>; untuk online isi alamat relay publik (https) atau buka game lewat domain relay itu.</p>' : ''}
       </div>`;
   }
 }
@@ -14051,6 +14362,7 @@ function labAllyFromLobby(player, index) {
     id: player.id,
     name: player.name,
     classId: player.classId,
+    appearance: sanitizeCoopLook(player.appearance),
     color: ['#8ec5fc', '#8fdcff', '#ffd166', '#b07be8'][index % 4],
     hp: 100,
     maxHp: 100,
@@ -15047,6 +15359,7 @@ function applyCoopSnapshot() {
       id: ally.id || `guest${index}`,
       name: meta?.name || `Penjaga ${index + 2}`,
       classId: meta?.classId || 'sera',
+      appearance: sanitizeCoopLook(meta?.appearance || ally.appearance),
       color: ['#8ec5fc', '#ffd166', '#b07be8'][index % 3],
       x: ally.x,
       y: ally.y,
@@ -15138,7 +15451,10 @@ function applyGuestSnapshot() {
   game.allies = owned.map((ally, index) => ({
     id: ally.id || `guest${index}`,
     name: labCoop.lobby?.players?.find((player) => player.id === ally.id)?.name || game.allies[index]?.name || `Penjaga ${index + 2}`,
-    classId: 'sera',
+    classId: labCoop.lobby?.players?.find((player) => player.id === ally.id)?.classId || 'sera',
+    appearance: sanitizeCoopLook(
+      labCoop.lobby?.players?.find((player) => player.id === ally.id)?.appearance || game.allies[index]?.appearance,
+    ),
     color: ['#8ec5fc', '#ffd166', '#b07be8'][index % 3],
     x: ally.x,
     y: ally.y,
@@ -15226,6 +15542,12 @@ function labCoopStatus(text, error = false) {
 }
 
 function teardownLabCoop(notify = true) {
+  // A manual teardown must never trigger the auto-reconnect scheduler.
+  labCoop.autoReconnect = false;
+  if (labCoop.reconnectTimer) {
+    clearTimeout(labCoop.reconnectTimer);
+    labCoop.reconnectTimer = null;
+  }
   if (notify && labCoop.role === 'host' && labCoop.transport?.connected) labCoopSend({ type: 'lab_close' });
   try {
     labCoop.transport?.close();
@@ -15238,49 +15560,118 @@ function teardownLabCoop(notify = true) {
   labCoop.code = '';
   labCoop.joined = false;
   labCoop.peers = {};
+  labCoop.latency = -1;
+  labCoop.attempts = 0;
   labCoop.interpolator = new SnapshotInterpolator({ delay: 0.12 });
 }
 
-function connectLabCoop(role) {
+function connectLabCoop(role, options = {}) {
   if (!('WebSocket' in window)) {
     labCoopStatus('Browser ini tidak mendukung WebSocket.', true);
     return;
   }
-  const rawCode = ($('lab-room-code')?.value || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+  const reconnect = !!options.reconnect;
+  const typedRelay = $('lab-relay')?.value || '';
+  const relay = normalizeRelay(typedRelay || (reconnect ? labCoop.relay : '') || coopRelayDefault(), '');
+  if (!relay) {
+    labCoopStatus('Alamat relay tidak valid. Contoh: http://192.168.1.10:4300 atau https://relay.domain.', true);
+    return;
+  }
+  saveCoopRelay(relay);
+  const rawCode = String(reconnect ? (labCoop.code || '') : ($('lab-room-code')?.value || ''))
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '')
+    .slice(0, 8);
   const code = rawCode || roomCodeFromSeed(Date.now());
-  const password = $('lab-room-pass')?.value || '';
+  const password = reconnect ? (labCoop.password || '') : ($('lab-room-pass')?.value || '');
   const runMode = labCoop.runMode || coopRunMode || 'labyrinth';
+  const previousLobby = reconnect ? labCoop.lobby : null;
   teardownLabCoop(false);
   labCoop.role = role;
   labCoop.code = code;
   labCoop.password = password;
   labCoop.runMode = runMode;
+  labCoop.relay = relay;
+  labCoop.latency = -1;
+  labCoop.joined = false;
+  labCoop.autoReconnect = true;
   coopRunMode = runMode;
   labCoop.playerName = CHARACTERS[character.characterId]?.name || 'Penjaga';
-  const transport = createWebSocketTransport(coopSocketUrl(window.location.origin, code), {
-    WebSocketImpl: window.WebSocket,
-    onOpen: () => labCoopStatus(`Tersambung ke room ${code}.`),
-    onClose: () => labCoopStatus('Koneksi terputus.', true),
-    onError: () => labCoopStatus('Gagal menyambung. Pastikan server berjalan.', true),
-  });
+  if (role === 'host') {
+    labCoop.lobby = previousLobby
+      ? { ...previousLobby, players: previousLobby.players.map((player, index) => (index === 0 ? { ...player, appearance: characterLook() } : player)) }
+      : createLobby({
+        hostName: labCoop.playerName,
+        classId: character.characterId,
+        appearance: characterLook(),
+        seed: Date.now() & 0x7fffffff,
+        modeId: runMode === 'labyrinth' ? 'labyrinth' : 'campaign',
+        name: 'ASHEN VOW PARTY',
+        password,
+        code,
+      });
+    labCoop.selfId = labCoop.lobby.players[0]?.id || 'p1';
+  }
+  const url = coopSocketUrl(relay, code);
+  let transport;
+  // A replaced socket can fire `close` after the new one is already live; only
+  // the current transport is allowed to change status or trigger a reconnect.
+  const current = () => labCoop.transport === transport;
+  try {
+    transport = createWebSocketTransport(url, {
+      WebSocketImpl: window.WebSocket,
+      onOpen: () => {
+        if (!current()) return;
+        labCoop.attempts = 0;
+        labCoop.pingAt = 0;
+        labCoopStatus(`Tersambung ke room ${code} · ${relay.replace(/^https?:\/\//, '')}`);
+      },
+      onClose: () => {
+        if (!current()) return;
+        labCoopStatus('Koneksi terputus.', true);
+        scheduleLabReconnect();
+      },
+      onError: () => {
+        if (!current()) return;
+        labCoopStatus(`Gagal menyambung ke ${relay}. Pastikan relay berjalan dan alamatnya benar.`, true);
+      },
+    });
+  } catch {
+    labCoopStatus(`Relay tidak dapat dibuka: ${url}`, true);
+    return;
+  }
   labCoop.transport = transport;
   transport.onMessage(handleLabSocket);
-  if (role === 'host') {
-    labCoop.lobby = createLobby({
-      hostName: labCoop.playerName,
-      classId: character.characterId,
-      seed: Date.now() & 0x7fffffff,
-      modeId: runMode === 'labyrinth' ? 'labyrinth' : 'campaign',
-      name: 'ASHEN VOW PARTY',
-      password,
-      code,
-    });
-    labCoop.selfId = labCoop.lobby.players[0]?.id || 'p1';
-    labCoopStatus(`Room ${code} dibuat (${runMode}). Bagikan kode ini.`);
-  } else {
-    labCoopStatus(`Bergabung ke ${code}…`);
-  }
+  if (role === 'host') labCoopStatus(`Room ${code} dibuat (${runMode}). Bagikan kode ini.`);
+  else labCoopStatus(`Bergabung ke ${code}…`);
   buildLabyrinthScreen();
+}
+
+/** Guest sockets retry a few times before asking the player to press the button. */
+function scheduleLabReconnect() {
+  if (!labCoop.role || !labCoop.autoReconnect || labCoop.reconnectTimer) return;
+  if (labCoop.attempts >= 3) {
+    labCoopStatus('Koneksi hilang. Tekan SAMBUNG ULANG untuk mencoba lagi.', true);
+    return;
+  }
+  labCoop.attempts += 1;
+  const attempt = labCoop.attempts;
+  labCoopStatus(`Koneksi terputus — menyambung ulang (${attempt}/3)…`, true);
+  labCoop.reconnectTimer = setTimeout(() => {
+    labCoop.reconnectTimer = null;
+    if (!labCoop.role) return;
+    connectLabCoop(labCoop.role, { reconnect: true });
+  }, Math.min(8000, 1200 * attempt));
+}
+
+/** Keepalive + round-trip read-out. Idle proxies drop silent sockets. */
+function labCoopNetTick(now) {
+  if (!labCoop.transport?.connected) return;
+  if (now - labCoop.pingAt >= 15000) {
+    labCoop.pingAt = now;
+    labCoop.pingSent = now;
+    labCoopSend({ type: 'ping', t: Date.now() });
+  }
 }
 
 function handleLabSocket(message) {
@@ -15289,7 +15680,13 @@ function handleLabSocket(message) {
     labCoop.serverId = message.id;
     if (labCoop.role === 'guest' && !labCoop.joined) {
       labCoop.joined = true;
-      labCoopSend({ type: 'lab_join', name: labCoop.playerName || 'Penjaga', classId: character.characterId, password: labCoop.password || '' });
+      labCoopSend({
+        type: 'lab_join',
+        name: labCoop.playerName || 'Penjaga',
+        classId: character.characterId,
+        appearance: characterLook(),
+        password: labCoop.password || '',
+      });
     }
     labCoopStatus(`Room ${message.room} · ${message.players}/${message.max} pemain.`);
     return;
@@ -15318,7 +15715,21 @@ function handleLabSocket(message) {
     // the whole party.
     if (labCoop.role === 'guest') {
       labCoop.role = 'host';
-      labCoop.selfId = labCoop.lobby?.players?.find((player) => !player.host)?.id || labCoop.selfId;
+      if (labCoop.lobby) {
+        const selfId = labCoop.selfId || labCoop.lobby.players.find((player) => !player.host)?.id || 'p1';
+        labCoop.selfId = selfId;
+        labCoop.lobby = {
+          ...labCoop.lobby,
+          players: labCoop.lobby.players.map((player) => ({
+            ...player,
+            host: player.id === selfId,
+            leader: player.id === selfId,
+            ready: player.id === selfId ? true : player.ready,
+          })),
+        };
+        // This guard is now the simulated player, not a remote ally.
+        game.setAllies((game.allies || []).filter((ally) => ally.id !== selfId));
+      }
       coopGuestMode = false;
       labGuestMode = false;
       labCoopStatus('Host lama terputus — kau menjadi host baru. Simulasi dilanjutkan dari snapshot terakhir.', true);
@@ -15333,7 +15744,12 @@ function handleLabSocket(message) {
   }
   if (message.type === 'lab_join' && labCoop.role === 'host') {
     if (!labCoop.lobby) return;
-    const result = joinLobby(labCoop.lobby, { name: message.name, classId: message.classId, password: message.password });
+    const result = joinLobby(labCoop.lobby, {
+      name: message.name,
+      classId: message.classId,
+      appearance: message.appearance,
+      password: message.password,
+    });
     if (!result.ok) {
       labCoopSend({ type: 'lab_reject', to: message._from, error: result.error });
       labCoopStatus(result.error, true);
@@ -15343,13 +15759,77 @@ function handleLabSocket(message) {
     labCoop.lobby = result.lobby;
     labCoop.peers[message._from || result.player.id] = result.player;
     const ally = labAllyFromLobby(result.player, Object.keys(labCoop.peers).length);
+    // Replacing by id keeps a reconnect from cloning the same guard twice.
     if (started && !coopGuestMode && (activeRunKind === 'labyrinth' || activeRunKind === 'court' || activeRunKind === 'legacy')) {
-      game.setAllies([...(game.allies || []).map((entry) => ({ ...entry })), ally]);
+      const others = (game.allies || []).filter((entry) => entry.id !== ally.id).map((entry) => ({ ...entry }));
+      game.setAllies([...others, ally]);
     } else if (labRun) {
-      labRun.pendingAllies = [...(labRun.pendingAllies || []), ally];
+      labRun.pendingAllies = [...(labRun.pendingAllies || []).filter((entry) => entry.id !== ally.id), ally];
+    }
+    const publicLobby = { ...labCoop.lobby, password: labCoop.lobby.password ? '*' : '' };
+    labCoopSend({ type: 'lab_lobby', lobby: publicLobby });
+    // Late join: a room that is already running must hand the newcomer the
+    // current run so they do not sit on an empty screen.
+    if (labCoop.lobby.started && message._from) {
+      const runMode = labCoop.runMode || coopRunMode || 'labyrinth';
+      if (runMode === 'labyrinth') {
+        labCoopSend({ type: 'lab_welcome', to: message._from, lobby: publicLobby, run: { seed: labCoop.lobby.seed, modeId: 'multiplayer' } });
+      } else {
+        labCoopSend({
+          type: 'coop_start',
+          to: message._from,
+          mode: runMode,
+          lobby: publicLobby,
+          seed: labCoop.lobby.seed,
+          roomIndex: runMode === 'campaign' ? (Number(labCoop.campaignStart) || game.roomIndex || 0) : game.roomIndex,
+          roomLocal: 0,
+        });
+      }
+      labCoopStatus(`${result.player.name} bergabung di tengah sesi (${labCoop.lobby.players.length}/${COOP_MAX_PLAYERS}).`);
+      return;
+    }
+    labCoopStatus(`${result.player.name} bergabung (${labCoop.lobby.players.length}/${COOP_MAX_PLAYERS}).`);
+    return;
+  }
+  if (message.type === 'lab_look' && labCoop.role === 'host') {
+    const peer = labCoop.peers[message._from];
+    if (!peer || !labCoop.lobby) return;
+    const look = sanitizeCoopLook(message.appearance, peer.appearance);
+    peer.appearance = look;
+    labCoop.lobby = {
+      ...labCoop.lobby,
+      players: labCoop.lobby.players.map((player) => (player.id === peer.id ? { ...player, appearance: look } : player)),
+    };
+    game.allies = (game.allies || []).map((ally) => (ally.id === peer.id ? { ...ally, appearance: look } : ally));
+    if (labRun?.pendingAllies) {
+      labRun.pendingAllies = labRun.pendingAllies.map((ally) => (ally.id === peer.id ? { ...ally, appearance: look } : ally));
     }
     labCoopSend({ type: 'lab_lobby', lobby: { ...labCoop.lobby, password: labCoop.lobby.password ? '*' : '' } });
-    labCoopStatus(`${result.player.name} bergabung (${labCoop.lobby.players.length}/${COOP_MAX_PLAYERS}).`);
+    return;
+  }
+  if (message.type === 'pong') {
+    if (labCoop.pingSent) labCoop.latency = Math.max(0, Math.round(performance.now() - labCoop.pingSent));
+    labCoop.pingAt = performance.now();
+    // Patch just the PING read-out so typing in the room fields is never lost.
+    const meta = document.querySelector('.lab-coop-meta');
+    const pingCell = meta?.querySelectorAll('span')[1];
+    if (pingCell) pingCell.innerHTML = `PING <b>${labCoop.latency} ms</b>`;
+    return;
+  }
+  if (message.type === 'error') {
+    // The relay rejects a room before the game handshake (full server, too many
+    // rooms, maintenance). Stop retrying and say exactly what happened.
+    labCoop.autoReconnect = false;
+    labCoopStatus(String(message.error || 'Relay menolak koneksi.'), true);
+    labCoop.joined = false;
+    labCoop.role = null;
+    try {
+      labCoop.transport?.close();
+    } catch {
+      /* ignore */
+    }
+    labCoop.transport = null;
+    buildLabyrinthScreen();
     return;
   }
   if (message.type === 'lab_input' && labCoop.role === 'host') {
@@ -15384,6 +15864,7 @@ function handleLabSocket(message) {
     return;
   }
   if (message.type === 'lab_reject') {
+    labCoop.joined = false;
     labCoopStatus(message.error || 'Ditolak host.', true);
     return;
   }
@@ -15833,7 +16314,17 @@ $('labyrinth-screen')?.addEventListener('click', (event) => {
   if (!action) return;
   if (action === 'host') connectLabCoop('host');
   else if (action === 'join') connectLabCoop('guest');
-  else if (action === 'leave') {
+  else if (action === 'reconnect') {
+    labCoop.attempts = 0;
+    labCoop.autoReconnect = true;
+    connectLabCoop(labCoop.role || 'guest', { reconnect: true });
+  } else if (action === 'copy-code') {
+    const code = labCoop.code;
+    if (!code) return;
+    const announce = () => showToast(`Kode room ${code} disalin.`, 1800);
+    if (navigator.clipboard?.writeText) navigator.clipboard.writeText(code).then(announce).catch(() => showToast(`Kode room: ${code}`, 4000));
+    else showToast(`Kode room: ${code}`, 4000);
+  } else if (action === 'leave') {
     teardownLabCoop();
     labCoopStatus('Sesi diputuskan.');
     buildLabyrinthScreen();
@@ -17525,6 +18016,7 @@ function frame(now) {
   }
   labSendHostSnapshot();
   labSendGuestInput();
+  labCoopNetTick(now);
   // HUD and overlay visibility change slowly; 15 Hz is imperceptible and avoids
   // forcing style/layout work on every rendered frame.
   uiTimer += raw;
@@ -19060,12 +19552,14 @@ function buildStoreScreen() {
   if (classesEl) {
     classesEl.innerHTML = Object.values(STORE_PAID_CLASSES).map((c) => {
       const access = storeItemAccess(c.id, progress);
+      const portrait = blenderCharacterRender(c.id);
       const statusText = access.owned
         ? 'DIMILIKI · PAID'
         : access.reason === 'Requirements not found'
           ? 'Requirements not found'
           : `PAID · ${c.priceCrowns} ♛`;
       return `<article class="crusade-card ${access.owned ? 'earned' : ''}">
+        ${portrait ? `<img class="blender-thumb" src="${portrait}" alt="${esc(c.name)}" loading="lazy" />` : ''}
         <strong>${c.glyph} ${esc(c.name)} <span class="store-badge-paid">PAID</span></strong>
         <em class="${access.reason === 'Requirements not found' ? 'store-req-missing' : ''}">${esc(statusText)}</em>
         <p>${esc(c.desc)}</p>
@@ -19154,6 +19648,30 @@ function showStoreScreen() {
 
 // ── debug hooks (used by automated smoke tests) ─────────────────────────
 window.__ashen = {
+  get blender() {
+    return {
+      characters: BLENDER_CHARACTER_ASSETS.slice(),
+      bosses: BLENDER_BOSS_ASSETS.slice(),
+      towers: BLENDER_TOWER_ASSETS.slice(),
+      backdrops: Object.values(BLENDER_BACKDROP_ASSETS),
+      scenery: BLENDER_SCENERY_ASSETS.slice(),
+    };
+  },
+  get bossPortrait() {
+    const effective = bossPortraitPresentation();
+    return {
+      kind: bossPortraitKind,
+      mode: bossPortraitMode,
+      animate: effective.animate,
+      reducedMotion: effective.reduced,
+      ready: Boolean(bossPortrait3D?.ready),
+      failed: Boolean(bossPortrait3D?.failed),
+      action: bossPortrait3D?.action || null,
+      visible: Boolean(bossPortrait3D?.visible),
+    };
+  },
+  setBossPortraitMode,
+  cycleBossPortraitMode,
   get store() {
     return {
       ...storeSummary(progress),

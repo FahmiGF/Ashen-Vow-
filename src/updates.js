@@ -7,6 +7,29 @@ export { GAME_VERSION };
 
 export const UPDATE_LOG = [
   {
+    version: '0.47.0',
+    date: '29 November 2026',
+    title: 'UPDATE XXXVII — BLENDER 3D PIPELINE, ONLINE CO-OP ROOMS & WAJAH/TUBUH PENJAGA',
+    tag: '46 RENDER EEVEE · 31 MODEL GLB RIGGED · 20 MENARA WAVE DEFENSE · 10 TOKOH & BOS · 6 BOS KAMPANYE · 16 LATAR DIORAMA · RELAY CO-OP ONLINE · REKONEKSI OTOMATIS · 5 WAJAH · 4 TUBUH · 6 RAMBUT · 7 KUSTOM WARNA',
+    summary:
+      'Aset 3D kini diproduksi lewat Blender 5.3.0: 31 model GLB rigged/animated (10 tokoh & bos, 20 menara Wave Defense) dengan 46 render EEVEE yang dipakai langsung oleh renderer, plus 16 latar diorama untuk seluruh zona kampanye, The Rift, Unwritten Expanse, Ashfall, gudang cistern, Faewood, Hearthfall, Veil, Eclipse, Astral, dan mode Pirate Tide, Wave Defense, serta Riftwar. Enam bos kampanye pertama mendapat model rigged dan potret dialog. Co-op kini benar-benar bisa dimainkan online lewat relay yang bisa diisi manual, keepalive dan sambung ulang otomatis, late join, serta tampilan kawan yang tersinkron. Kustomisasi penjaga diperluas: bentuk wajah, tubuh, rambut, warna rambut, warna mata, dan tanda wajah.',
+    highlights: [
+      'Blender 5.3.0 3D Pipeline (src/blender_assets.js): 10 karakter/bos rigged beranimasi (Aurelia Sovereign, The Devilish Scum, The Blank Author, The Treaty-Breaker, Sir Mordrake, Vhael, The Hollow Choir, The Oathbreaker, The Sporebound, Root of the First Vow), 20 menara Wave Defense beranimasi Idle/Fire, dan 16 latar diorama; semua 46 render dipakai dengan cache gambar runtime.',
+      'Enam bos kampanye kini punya model GLB ber-armature 7 joint dengan klip Idle/Walk/Attack. Layar dialog memutar klipnya lewat src/boss_portrait.js (WebGL2 skinned mesh): Idle berputar terus dan satu Attack dimainkan setiap baris dialog, dengan render EEVEE 512px sebagai fallback bila WebGL tidak tersedia. Preferensi gerak dihormati: bila sistem meminta prefers-reduced-motion, mode AUTO menampilkan satu frame GLB diam tanpa loop maupun Attack. Tombol 3D: AUTO/OFF/ON di layar dialog bisa mematikan potret animasi (kembali ke PNG) atau memaksanya aktif; pilihan disimpan di ashen-vow-bossportrait-v1.',
+      'Latar mode lain: Pirate Tide memakai diorama laut dan kapal, Wave Defense memakai benteng Rampart, Riftwar memakai medan tiga jalur, Veil/Eternal memakai manor berkabut, Eclipse memakai matahari hitam, dan Astral memakai cincin observatorium; kampanye memakai cinder, frostglass, cistern, faewood, dan Hearthfall di samping latar lama. Semua dihasilkan ulang dengan npm run assets:blender (tools/blender-gen.py).',
+      'Renderer 3D-aset: drawTower menggambar render menara Blender di dalam cincin pijakan, drawBackground menambahkan diorama EEVEE bergerak parallax di belakang lapisan prosedural, dan drawEnemy/drawPlayer tetap menjadi sumber siluet gameplay.',
+      'Co-op Online (src/coop.js + server.js): kolom RELAY SERVER di hub, override ?relay=, URL wss otomatis untuk halaman https, endpoint GET /api/coop untuk status relay, dan npm run host untuk membuka relay ke mesin lain.',
+      'Koneksi room tahan putus: ping keepalive 15 detik dengan pembacaan PING, sambung ulang otomatis 3x, tombol SAMBUNG ULANG, penanganan room penuh yang jelas, late join yang langsung masuk ke sesi berjalan, dan host migration yang memperbaiki id pemain baru.',
+      'Kustomisasi Penjaga 2.0: 5 bentuk wajah, 4 tipe tubuh (ramping/atletis/bidang/berat), 6 gaya rambut, 9 warna rambut, 8 warna mata, dan 5 tanda wajah; semuanya tersimpan di ashen-vow-character-v1 dan tersinkron ke kawan co-op.',
+    ],
+    fixes: [
+      'Memperbaiki error sintaks pada drawTower di src/wavedefense.js yang membuat seluruh modul gagal dimuat dan game tidak bisa boot.',
+      'Pratinjau karakter kini mengubah ukuran canvas setiap kali elemen atau pixel ratio berubah, sehingga tidak lagi tampak melar setelah jendela diubah ukurannya.',
+      'Interpolasi snapshot co-op sekarang menghaluskan semua pemain, bukan hanya pemain pertama; kawan yang bergabung belakangan tidak lagi melompat-lompat.',
+      'Reconnect co-op tidak lagi menduplikasi penjaga di party, dan relay mempromosikan role host di sisi server saat host lama keluar.',
+    ],
+  },
+  {
     version: '0.46.0',
     date: '29 November 2026',
     title: 'UPDATE XXXVI — ARC V: THE ASHFALL ACCORD, SOVEREIGN STORE & DIFFICULTY REBALANCE',

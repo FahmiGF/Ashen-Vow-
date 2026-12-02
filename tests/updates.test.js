@@ -256,10 +256,19 @@ test('Update XV remains documented after the Unwritten Wing expansion', () => {
   }
 });
 
-test('the latest update documents Arc V Ashfall Accord, Sovereign Store MTX & Difficulty Rebalance', () => {
+test('the latest update documents the Blender pipeline, online co-op and guard customization', () => {
   const latest = LATEST_UPDATE;
-  assert.equal(latest.version, '0.46.0');
+  assert.equal(latest.version, '0.47.0');
   assert.equal(latest.version, GAME_VERSION);
+  const text = [latest.title, latest.summary, ...latest.highlights, ...(latest.fixes || [])].join(' ');
+  for (const pattern of [/Blender/i, /31 model|31 GLB/i, /20 menara/i, /EEVEE/i, /6 bos kampanye|enam bos kampanye/i, /16 latar|enam belas latar/i, /layar dialog|dialog bos/i, /src\/boss_portrait\.js/, /Idle/, /Attack/, /prefers-reduced-motion/, /ashen-vow-bossportrait-v1/, /Pirate Tide/i, /Riftwar/i, /relay/i, /\/api\/coop/, /ping|keepalive/i, /late join/i, /host migration/i, /wajah/i, /tubuh/i, /rambut/i, /ashen-vow-character-v1/, /wavedefense\.js/]) {
+    assert.match(text, pattern);
+  }
+});
+
+test('the 0.46.0 entry documents Arc V Ashfall Accord, Sovereign Store MTX & Difficulty Rebalance', () => {
+  const latest = UPDATE_LOG.find((entry) => entry.version === '0.46.0');
+  assert.ok(latest, 'the Ashfall Accord release remains in the log');
   const text = [latest.title, latest.summary, ...latest.highlights, ...(latest.fixes || [])].join(' ');
   for (const pattern of [/Ashfall Accord/i, /931–950/, /The Treaty-Breaker/i, /Sovereign Store/i, /Paid Class/i, /Requirements not found/i, /951/, /151/]) {
     assert.match(text, pattern);
