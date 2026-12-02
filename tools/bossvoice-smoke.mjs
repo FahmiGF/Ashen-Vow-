@@ -70,6 +70,7 @@ async function main() {
 
   let ws;
   const pageErrors = [];
+  const http404Urls = [];
   const checks = [];
   const check = (name, value, expected) => {
     assert.equal(value, expected, `${name} (got ${JSON.stringify(value)})`);
@@ -104,7 +105,13 @@ async function main() {
         pending.delete(message.id);
         return;
       }
-      if (message.method === 'Runtime.exceptionThrown') {
+      if (message.method === 'Network.responseReceived') {
+        const status = message.params?.response?.status;
+        const url = message.params?.response?.url || '';
+        if (status === 404 && !/favicon\.ico$/i.test(url)) {
+          http404Urls.push(url);
+        }
+      } else if (message.method === 'Runtime.exceptionThrown') {
         pageErrors.push(message.params.exceptionDetails?.exception?.description || 'exception');
       } else if (message.method === 'Runtime.consoleAPICalled' && message.params.type === 'error') {
         pageErrors.push(message.params.args.map((a) => a.value ?? a.description).join(' '));
@@ -141,6 +148,7 @@ async function main() {
     await send('Runtime.enable');
     await send('Page.enable');
     await send('Log.enable');
+    await send('Network.enable');
 
     await send('Page.reload');
     const booted = await waitFor('typeof window.__ashen === "object" && document.readyState === "complete"', 15000);
@@ -261,6 +269,158 @@ async function main() {
     check('the voice button cycles through its modes', new Set(cycled.seen).size, 3);
     check('the voice mode persists under its own key', cycled.saved, cycled.seen[3]);
     await evaluate("window.__ashen.setBossVoice({ mode: 'recorded-first', allowAi: false })");
+
+    // Slice 1: BossVoiceController + lazy-loaded BossHud desktop verification
+    const desktopHud = await evaluate(`(async () => {
+      const bv = await import('/src/boss_voice.js');
+      const bh = await import('/src/boss_hud.js');
+      const AC = window.AudioContext || window.webkitAudioContext;
+      const ctx = new AC();
+      const musicGain = ctx.createGain();
+      musicGain.gain.value = 0.8;
+      musicGain.connect(ctx.destination);
+
+      const voice = bv.createBossVoiceController({
+        audioCtx: ctx,
+        musicBus: musicGain,
+        baseMusicGain: 0.8,
+        appSettings: { accessibility: { subtitleSize: 'large', subtitleBackground: 80 }, audio: { dialogueSubtitles: true } },
+      });
+      await voice.loadManifest();
+      const hud = bh.createBossHud({ autoLoadCss: true });
+      hud.mount(document.body);
+      hud.bindVoiceController(voice);
+
+      // Wait briefly for lazy CSS stylesheet load.
+      await new Promise((r) => setTimeout(r, 150));
+
+      hud.triggerWarning({ kind: 'vasska_bellwarden', name: 'Vasska', epithet: 'Iron Bellwarden', lane: 'left' });
+      hud.update({
+        wavePreview: {
+          wave: 4,
+          canCallEarly: true,
+          groups: [
+            { id: 'iron_ogre', name: 'Iron Ogre', icon: '♜', count: 4, armored: true },
+            { id: 'vasska_bellwarden', name: 'Vasska', icon: '♛', count: 1, boss: true },
+          ],
+        },
+        bosses: [
+          { uid: 'b1', kind: 'warden', name: 'Sir Mordrake', epithet: 'The Fallen Warden', hp: 280, maxHp: 340, difficulty: 'Ashborn', progress: 0.35, statuses: ['armor_shred', 'burn'] },
+          { uid: 'b2', kind: 'vasska_bellwarden', name: 'Vasska', epithet: 'Iron Bellwarden', hp: 1800, maxHp: 3000, shield: 600, maxShield: 3000, difficulty: 'Ashborn', progress: 0.82, statuses: ['chill', 'enraged'] },
+          { uid: 'b3', kind: 'orsella_weaver', name: 'Orsella', epithet: 'The Pale Weaver', hp: 2200, maxHp: 2400, difficulty: 'Ashborn', progress: 0.50 },
+          { uid: 'b4', kind: 'malkor_siegebreaker', name: 'Malkor', hp: 4000, maxHp: 4000, progress: 0.1 },
+        ],
+      });
+
+      const appearPromise = Promise.all([
+        voice.onBossAppear('vasska_bellwarden'),
+        voice.onBossAppear('orsella_weaver'),
+      ]);
+      await new Promise((r) => setTimeout(r, 120));
+
+      const hudEl = hud.hudEl;
+      const hudStyle = getComputedStyle(hudEl);
+      const hudRect = hudEl.getBoundingClientRect();
+      const cards = [...hud.slotsEl.querySelectorAll('.av-boss-card')];
+      const primaryCard = cards[cards.length - 1];
+      const subVisible = hud.subtitleEl.classList.contains('is-visible');
+      const subRect = hud.subtitleEl.getBoundingClientRect();
+      const warnActive = hud.warningEl.classList.contains('is-active');
+      const duckActive = voice.getState().ducking.active;
+      const coalescedCount = voice.getState().active?.coalescedBossIds?.length || 0;
+
+      // Test 400ms defeat flourish event hook (after shot, or verify removal after 450ms)
+      let defeatEvents = 0;
+      hud.layerEl.addEventListener('av:boss-defeat', () => { defeatEvents += 1; });
+
+      window.__slice1Verify = { hud, voice, ctx, appearPromise, getDefeatEvents: () => defeatEvents };
+
+      return {
+        manifestRecorded: voice.getState().recorded,
+        http404Count: voice.getState().http404Count,
+        cssLoaded: Boolean(document.querySelector('link[data-av-boss-hud-css="1"]')),
+        cardCount: cards.length,
+        primaryBossId: primaryCard?.dataset?.bossId,
+        primaryIsPrimaryClass: primaryCard?.classList.contains('is-primary'),
+        secondaryCount: hud.slotsEl.querySelectorAll('.av-boss-card.is-secondary').length,
+        subVisible,
+        subAboveBars: subRect.bottom <= hud.slotsEl.getBoundingClientRect().top + 2,
+        warnActive,
+        duckActive,
+        coalescedCount,
+        hudWidth: Math.round(hudRect.width),
+        hudBottomGap: Math.round(window.innerHeight - hudRect.bottom),
+        hudMaxWidthRule: hudStyle.maxWidth,
+      };
+    })()`);
+    await shot('bosshud-desktop');
+    const defeatResult = await evaluate(`(async () => {
+      const { hud, appearPromise, getDefeatEvents } = window.__slice1Verify;
+      hud.triggerDefeat('b4', { durationMs: 400 });
+      const eventsAfterTrigger = getDefeatEvents();
+      await new Promise((r) => setTimeout(r, 460));
+      const remainingCards = hud.slotsEl.querySelectorAll('.av-boss-card').length;
+      await appearPromise;
+      return { eventsAfterTrigger, remainingCards };
+    })()`);
+    check('BossVoiceController checks empty manifest with 0 HTTP 404s', desktopHud.http404Count, 0);
+    check('BossHud lazy-loads styles-boss-hud.css', desktopHud.cssLoaded, true);
+    check('BossHud stacks up to 3 simultaneous bosses', desktopHud.cardCount, 3);
+    check('closest-to-exit boss sorts into bottom primary slot', desktopHud.primaryBossId, 'b2');
+    check('primary boss card carries is-primary class', desktopHud.primaryIsPrimaryClass, true);
+    check('two secondary bars compact above primary slot', desktopHud.secondaryCount, 2);
+    check('Boss Subtitle Toast renders above the bottom health bar', desktopHud.subVisible && desktopHud.subAboveBars, true);
+    check('Boss Warning Banner activates on triggerWarning', desktopHud.warnActive, true);
+    check('BGM ducking engages during boss voice', desktopHud.duckActive, true);
+    check('simultaneous twin-boss spawns coalesce into one voice line', desktopHud.coalescedCount, 2);
+    check('defeat flourish emits av:boss-defeat event', defeatResult.eventsAfterTrigger, 1);
+    check('defeat flourish removes defeated boss after 400ms', defeatResult.remainingCards, 3);
+    check('desktop Boss HUD max-width respects <= 680px', desktopHud.hudWidth <= 680, true);
+    check('desktop Boss HUD anchors near bottom: 16px', desktopHud.hudBottomGap >= 14 && desktopHud.hudBottomGap <= 18, true);
+
+    // Mobile 390x844 drawer-open collision avoidance check
+    await send('Emulation.setDeviceMetricsOverride', {
+      width: 390,
+      height: 844,
+      deviceScaleFactor: 2,
+      mobile: true,
+    });
+    const mobileHud = await evaluate(`(async () => {
+      const { hud, voice } = window.__slice1Verify;
+      hud.setDrawerOpen(false);
+      await new Promise((r) => setTimeout(r, 60));
+      const closedBottom = hud.hudEl.getBoundingClientRect().bottom;
+      hud.setDrawerOpen(true, 230);
+      await new Promise((r) => setTimeout(r, 280));
+      const openRect = hud.hudEl.getBoundingClientRect();
+      const overflowX = document.documentElement.scrollWidth > window.innerWidth;
+      void voice.onBossPhase('vasska_bellwarden', 2);
+      await new Promise((r) => setTimeout(r, 80));
+      return {
+        closedBottom: Math.round(closedBottom),
+        openBottom: Math.round(openRect.bottom),
+        liftedPx: Math.round(closedBottom - openRect.bottom),
+        fitsViewport: openRect.left >= 0 && openRect.right <= 390,
+        overflowX,
+      };
+    })()`);
+    await shot('bosshud-mobile-drawer');
+    const cleanupResult = await evaluate(`(async () => {
+      const { hud, voice, ctx } = window.__slice1Verify;
+      voice.cleanup();
+      const afterCleanupNodes = voice.getState().activeNodes;
+      const afterCleanupDuck = voice.getState().ducking.active;
+      hud.destroy();
+      try { await ctx.close(); } catch {}
+      delete window.__slice1Verify;
+      return { afterCleanupNodes, afterCleanupDuck };
+    })()`);
+    check('mobile 390x844 drawer opens and translates Boss HUD upward >= 200px', mobileHud.liftedPx >= 200, true);
+    check('mobile Boss HUD fits within 390px viewport with zero horizontal overflow', mobileHud.fitsViewport && !mobileHud.overflowX, true);
+    check('cleanup() stops all active AudioNodes and restores BGM ducking', cleanupResult.afterCleanupNodes === 0 && !cleanupResult.afterCleanupDuck, true);
+
+    check('no HTTP 404 errors across entire smoke run', http404Urls.length, 0);
+    if (http404Urls.length) console.error('404 URLs:', http404Urls);
 
     check('no console errors', pageErrors.length, 0);
     if (pageErrors.length) console.error(pageErrors.join('\n'));
