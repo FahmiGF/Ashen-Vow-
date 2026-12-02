@@ -172,6 +172,14 @@ test('normalizeBossHudEntry populates header anatomy, shield %, pips, and numeri
   assert.deepEqual(entry.pips, [66, 33]);
   assert.equal(entry.hpText, '170 / 340 (50%)');
   assert.equal(entry.statuses.length, 2);
+
+  // Phase clamping respects maxPhases (e.g., Pilgrim 1-phase and Vowbound 2-phase bosses).
+  const pilgrim = normalizeBossHudEntry({ kind: 'warden', hp: 10, maxHp: 340, maxPhases: 1 });
+  assert.equal(pilgrim.phase, 1);
+  assert.equal(pilgrim.maxPhases, 1);
+  const vowbound = normalizeBossHudEntry({ kind: 'warden', hp: 10, maxHp: 340, maxPhases: 2, phase: 4 });
+  assert.equal(vowbound.phase, 2);
+  assert.equal(vowbound.maxPhases, 2);
 });
 
 test('sortBossesForHud caps at 3 bars and sorts lowest-HP or closest-to-exit to bottom primary slot', () => {

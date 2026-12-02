@@ -254,3 +254,52 @@ test('single-channel queue coalesces simultaneous twin-boss spawns and prevents 
   assert.equal(maxConcurrent, 1, 'single-channel queue never overlaps voices');
   assert.equal(resolveBossBark('warden', 'leak').key, 'leak');
 });
+
+test('cleanup() unblocks non-resolving VoiceFX stop() handles so immediate re-entry plays without stranding', async () => {
+  let stingCalls = 0;
+  const fakeFx = {
+    active: new Set(),
+    sting() {
+      stingCalls += 1;
+      const callIdx = stingCalls;
+      // First call simulates VoiceFX.sting(): stop() does NOT resolve ended.
+      const handle = {
+        sources: [],
+        ended: callIdx === 1
+          ? new Promise(() => {})
+          : new Promise((resolve) => setTimeout(resolve, 25)),
+        stop() {
+          fakeFx.active.delete(handle);
+        },
+      };
+      fakeFx.active.add(handle);
+      return handle;
+    },
+    stopAll() {
+      for (const h of fakeFx.active) h.stop();
+      fakeFx.active.clear();
+    },
+  };
+
+  const controller = createBossVoiceController({
+    manifest: { version: 1, files: [], paths: {} },
+    voiceFx: fakeFx,
+  });
+
+  const first = controller.onBossAppear('warden');
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(stingCalls, 1);
+
+  // Mode exit cleanup mid-playback, followed immediately by re-entering a mode.
+  controller.cleanup();
+  const second = controller.onBossAppear('wyrm');
+
+  const [res1, res2] = await Promise.race([
+    Promise.all([first, second]),
+    new Promise((_, reject) => setTimeout(() => reject(new Error('re-entry line stranded after cleanup')), 400)),
+  ]);
+  assert.equal(res1.cancelled, true);
+  assert.equal(res2.played, true);
+  assert.equal(res2.bossId, 'wyrm');
+  assert.equal(stingCalls, 2);
+});

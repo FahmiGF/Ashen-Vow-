@@ -622,12 +622,15 @@ export class BossVoiceController {
     this.queue = [];
     this.activeEntry = null;
     this.activeHandle = null;
+    this.activeAbort = null;
     this.activeNodes = new Set();
     this.timers = new Set();
     this.subtitleListeners = new Set();
     if (this.onSubtitle) this.subtitleListeners.add(this.onSubtitle);
 
     this.token = 0;
+    this.pumpSeq = 0;
+    this.activePumpId = 0;
     this.processing = false;
     this.lastSubtitle = null;
     this.lastPlayed = null;
@@ -1005,6 +1008,8 @@ export class BossVoiceController {
     if (this.processing) return;
     this.processing = true;
     const myToken = this.token;
+    const myPumpId = ++this.pumpSeq;
+    this.activePumpId = myPumpId;
     try {
       while (this.queue.length > 0 && myToken === this.token) {
         const entry = this.queue.shift();
@@ -1016,14 +1021,21 @@ export class BossVoiceController {
         if (myToken !== this.token) break;
         this.activeEntry = null;
         this.activeHandle = null;
+        this.activeAbort = null;
       }
     } finally {
-      this.processing = false;
-      if (myToken === this.token && !this.activeEntry && this.queue.length === 0) {
-        this._applyDuck(false);
-        this._emitSubtitle(null);
+      if (this.activePumpId === myPumpId) {
+        this.processing = false;
+        this.activePumpId = 0;
+        if (myToken === this.token && !this.activeEntry && this.queue.length === 0) {
+          this._applyDuck(false);
+          this._emitSubtitle(null);
+        }
+        this._emitState();
       }
-      this._emitState();
+      if (this.queue.length > 0 && !this.processing) {
+        void this._pumpQueue();
+      }
     }
   }
 
@@ -1166,9 +1178,21 @@ export class BossVoiceController {
     };
 
     if (handle?.ended) {
-      await handle.ended;
+      await Promise.race([
+        handle.ended,
+        new Promise((resolve) => { this.activeAbort = resolve; }),
+      ]);
+      if (myToken !== this.token) {
+        return { played: false, cancelled: true, source: 'none', bossId: entry.bossId };
+      }
     } else if (source !== 'none') {
-      await new Promise((resolve) => this._trackTimer(resolve, Math.min(durationMs, 1000)));
+      await Promise.race([
+        new Promise((resolve) => this._trackTimer(resolve, Math.min(durationMs, 1000))),
+        new Promise((resolve) => { this.activeAbort = resolve; }),
+      ]);
+      if (myToken !== this.token) {
+        return { played: false, cancelled: true, source: 'none', bossId: entry.bossId };
+      }
     }
 
     return {
@@ -1231,6 +1255,13 @@ export class BossVoiceController {
     this.activeNodes.clear();
 
     this.activeEntry = null;
+    if (this.activeAbort) {
+      const abort = this.activeAbort;
+      this.activeAbort = null;
+      abort();
+    }
+    this.activePumpId = 0;
+    this.processing = false;
     this._applyDuck(false);
     this._emitSubtitle(null);
     this._emitState();

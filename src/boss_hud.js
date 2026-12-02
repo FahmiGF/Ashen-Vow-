@@ -121,8 +121,8 @@ export function normalizeBossHudEntry(raw = {}) {
   const shieldPct = shield > 0 ? clamp(Math.round((shield / Math.max(1, maxShield)) * 1000) / 10, 0, 100) : 0;
 
   const maxPhases = Math.max(1, Math.round(Number(raw.maxPhases ?? catalog?.maxPhases ?? 3)));
-  const inferredPhase = hpPct <= 33 ? 3 : hpPct <= 66 ? 2 : 1;
-  const phase = clamp(Math.round(Number(raw.phase ?? inferredPhase)), 1, Math.max(maxPhases, 3));
+  const inferredPhase = maxPhases === 1 ? 1 : maxPhases === 2 ? (hpPct <= 50 ? 2 : 1) : (hpPct <= 33 ? 3 : hpPct <= 66 ? 2 : 1);
+  const phase = clamp(Math.round(Number(raw.phase ?? inferredPhase)), 1, maxPhases);
 
   const pips = Array.isArray(raw.pips) && raw.pips.length
     ? raw.pips.map((p) => clamp(Number(p), 1, 99)).sort((a, b) => b - a)
