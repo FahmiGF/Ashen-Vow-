@@ -8,6 +8,7 @@
 // returns false and the Canvas presentation layer keeps rendering the scene, so
 // 3D Mode never breaks on constrained hardware.
 import { parseGLB, mat4LookAt, mat4Multiply, mat4Perspective } from './glb.js';
+import { registerMode3dRenderer } from './blender_assets.js';
 
 export const GFX3D_VERSION = '1.0.0';
 const MAX_JOINTS = 32;
@@ -168,6 +169,12 @@ uniform float uShadowOn;
 uniform sampler2D uDetail;
 uniform float uDetailOn;
 uniform float uDetailTiling;
+uniform sampler2D uAlbedoMap;
+uniform float uHasAlbedoMap;
+uniform sampler2D uOrmMap;
+uniform float uHasOrmMap;
+uniform sampler2D uEmissiveMap;
+uniform float uHasEmissiveMap;
 out vec4 fragColor;
 
 float shadowAt(vec4 lightPos, float ndl) {
@@ -193,10 +200,22 @@ vec3 aces(vec3 x) {
 void main() {
   vec3 base = uBaseColor;
   ${instanced ? 'base *= vTint;' : 'base *= uTint;'}
+  if (uHasAlbedoMap > 0.5) {
+    base *= texture(uAlbedoMap, vUV).rgb;
+  }
   float detail = 1.0;
   if (uDetailOn > 0.5) {
     detail = texture(uDetail, vUV * uDetailTiling).r;
     detail = 0.86 + detail * 0.28;
+  }
+  float ao = 1.0;
+  float rough = uRoughness;
+  float metal = uMetallic;
+  if (uHasOrmMap > 0.5) {
+    vec3 orm = texture(uOrmMap, vUV).rgb;
+    ao = orm.r;
+    rough *= orm.g;
+    metal *= orm.b;
   }
   vec3 n = normalize(vNormal);
   vec3 l = normalize(-uLightDir);
@@ -206,21 +225,25 @@ void main() {
   float ndv = max(dot(n, v), 0.0001);
   float ndh = max(dot(n, h), 0.0);
   float vdh = max(dot(v, h), 0.0);
-  float rough = clamp(uRoughness, 0.04, 1.0) / max(detail, 0.2);
+  rough = clamp(rough, 0.04, 1.0) / max(detail, 0.2);
   float a2 = pow(rough, 4.0);
   float dd = ndh * ndh * (a2 - 1.0) + 1.0;
   float D = a2 / (3.14159 * dd * dd + 0.0001);
   float k = (rough + 1.0) * (rough + 1.0) / 8.0;
   float G = (ndl / (ndl * (1.0 - k) + k)) * (ndv / (ndv * (1.0 - k) + k));
-  vec3 F0 = mix(vec3(0.04), base, uMetallic);
+  vec3 F0 = mix(vec3(0.04), base, metal);
   vec3 F = F0 + (1.0 - F0) * pow(1.0 - vdh, 5.0);
   vec3 spec = D * G * F / (4.0 * ndv * ndl + 0.001);
-  vec3 diffuse = base * (1.0 - uMetallic) / 3.14159;
+  vec3 diffuse = base * (1.0 - metal) / 3.14159;
   float shadow = uShadowOn > 0.5 ? shadowAt(vLightPos, ndl) : 1.0;
   vec3 color = (diffuse + spec) * uLightColor * ndl * shadow * 2.2;
-  vec3 ambient = uAmbient * base * (0.5 + 0.5 * n.y) * detail;
+  vec3 ambient = uAmbient * base * (0.5 + 0.5 * n.y) * detail * ao;
   float rim = pow(1.0 - ndv, 3.0);
-  color += ambient + uLightColor * rim * 0.12 * base + uEmissive;
+  vec3 emissive = uEmissive;
+  if (uHasEmissiveMap > 0.5) {
+    emissive *= texture(uEmissiveMap, vUV).rgb;
+  }
+  color += ambient + uLightColor * rim * 0.12 * base + emissive;
   float dist = length(uCamPos - vWorld);
   float fog = clamp((dist - uFogNear) / max(uFogFar - uFogNear, 1.0), 0.0, 1.0);
   color = mix(color, uFogColor, fog * fog);
@@ -504,20 +527,27 @@ function sample(channel, time) {
 // ── GPU model cache ───────────────────────────────────────────────────────
 function uploadPrimitive(gl, primitive, skinned) {
   const vao = gl.createVertexArray();
+  const buffers = [];
   gl.bindVertexArray(vao);
-  const attach = (loc, data, size, type = gl.FLOAT) => {
+  const attach = (loc, data, size, type = gl.FLOAT, intAttr = false) => {
     if (!data) return;
     const buffer = gl.createBuffer();
+    buffers.push(buffer);
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
     gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
     gl.enableVertexAttribArray(loc);
-    gl.vertexAttribPointer(loc, size, type, false, 0, 0);
+    if (intAttr && typeof gl.vertexAttribIPointer === 'function') {
+      gl.vertexAttribIPointer(loc, size, type, 0, 0);
+    } else {
+      gl.vertexAttribPointer(loc, size, type, false, 0, 0);
+    }
   };
   attach(0, primitive.positions, 3);
   attach(1, primitive.normals, 3);
   attach(2, primitive.uvs, 2);
   if (skinned) {
-    attach(3, primitive.joints, 4, gl.UNSIGNED_SHORT);
+    const jointType = primitive.joints instanceof Uint8Array ? gl.UNSIGNED_BYTE : gl.UNSIGNED_SHORT;
+    attach(3, primitive.joints, 4, jointType, true);
     attach(4, primitive.weights, 4);
   }
   let indexBuffer = null;
@@ -531,15 +561,16 @@ function uploadPrimitive(gl, primitive, skinned) {
     indexCount = primitive.vertexCount;
   }
   gl.bindVertexArray(null);
-  return { vao, indexBuffer, indexCount };
+  return { vao, buffers, indexBuffer, indexCount };
 }
 
 class Model {
-  constructor(gl, asset, name) {
+  constructor(gl, asset, name, glTextures = null) {
     this.gl = gl;
     this.asset = asset;
     this.name = name;
     this.materials = asset.getMaterials();
+    this.glTextures = glTextures || new Map();
     this.rig = new Rig(asset);
     this.lods = asset.lodNodes().map((node) => ({
       lod: node.lod,
@@ -562,18 +593,21 @@ class Model {
 
 // Static prop with per-instance transform + tint attributes baked into its VAO.
 class PropModel {
-  constructor(gl, asset, node) {
+  constructor(gl, asset, node, glTextures = null) {
     this.gl = gl;
     this.name = node.name;
+    this.glTextures = glTextures || new Map();
     const materials = asset.getMaterials();
     const mesh = asset.getMesh(node.mesh);
     this.instanceBuffer = gl.createBuffer();
     this.primitives = mesh.primitives.map((primitive) => {
       const vao = gl.createVertexArray();
+      const buffers = [];
       gl.bindVertexArray(vao);
       const attach = (loc, data, size) => {
         if (!data) return;
         const buffer = gl.createBuffer();
+        buffers.push(buffer);
         gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
         gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
         gl.enableVertexAttribArray(loc);
@@ -601,7 +635,7 @@ class PropModel {
         indexCount = primitive.indices.length;
       }
       gl.bindVertexArray(null);
-      return { vao, indexBuffer, indexCount, material: materials[primitive.material] || materials[0] };
+      return { vao, buffers, indexBuffer, indexCount, material: materials[primitive.material] || materials[0] };
     });
     this.triangles = this.primitives.reduce((sum, primitive) => sum + primitive.indexCount / 3, 0);
   }
@@ -657,6 +691,11 @@ export class WebGL3D {
     this.width = 0;
     this.height = 0;
     this.frameScale = 1;
+    this.textures = new Set();
+    this.bitmaps = new Set();
+    this.objectUrls = new Set();
+    this._loadEpoch = 0;
+    this._disposed = false;
   }
 
   get available() {
@@ -686,17 +725,21 @@ export class WebGL3D {
       return false;
     }
     this.gl = gl;
+    this._disposed = false;
+    registerMode3dRenderer(this);
     try {
       this.programs = {
         skin: createProgram(gl, VERT_SKIN, pbrFragment(false), [
           'uProj', 'uView', 'uModel', 'uJoints', 'uLightVP', 'uBaseColor', 'uMetallic', 'uRoughness',
           'uEmissive', 'uTint', 'uLightDir', 'uLightColor', 'uAmbient', 'uCamPos', 'uFogColor', 'uFogNear',
           'uFogFar', 'uShadow', 'uShadowOn', 'uDetail', 'uDetailOn', 'uDetailTiling',
+          'uAlbedoMap', 'uHasAlbedoMap', 'uOrmMap', 'uHasOrmMap', 'uEmissiveMap', 'uHasEmissiveMap',
         ]),
         instanced: createProgram(gl, VERT_INSTANCED, pbrFragment(true), [
           'uProj', 'uView', 'uLightVP', 'uBaseColor', 'uMetallic', 'uRoughness', 'uEmissive',
           'uTint', 'uLightDir', 'uLightColor', 'uAmbient', 'uCamPos', 'uFogColor', 'uFogNear', 'uFogFar',
           'uShadow', 'uShadowOn', 'uDetail', 'uDetailOn', 'uDetailTiling',
+          'uAlbedoMap', 'uHasAlbedoMap', 'uOrmMap', 'uHasOrmMap', 'uEmissiveMap', 'uHasEmissiveMap',
         ]),
         depthSkin: createProgram(gl, VERT_DEPTH_SKIN, FRAG_DEPTH, ['uLightVP', 'uModel', 'uJoints']),
         depthInst: createProgram(gl, VERT_DEPTH_INST, FRAG_DEPTH, ['uLightVP']),
@@ -760,17 +803,23 @@ export class WebGL3D {
     for (let i = 0; i < 6; i += 1) normals[i * 3 + 1] = 1;
     const uvs = new Float32Array([0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1]);
     const vao = gl.createVertexArray();
+    const buffers = [];
     gl.bindVertexArray(vao);
-    const attach = (loc, data, comps) => {
+    const attach = (loc, comps) => {
+      // keep existing logic
+    };
+    const attachData = (loc, data, comps) => {
       const buffer = gl.createBuffer();
+      buffers.push(buffer);
       gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
       gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
       gl.enableVertexAttribArray(loc);
       gl.vertexAttribPointer(loc, comps, gl.FLOAT, false, 0, 0);
     };
-    attach(0, positions, 3);
-    attach(1, normals, 3);
-    attach(2, uvs, 2);
+    void attach;
+    attachData(0, positions, 3);
+    attachData(1, normals, 3);
+    attachData(2, uvs, 2);
     const instanceBuffer = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, instanceBuffer);
     const identityInstance = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 1, 1, 1, 0]);
@@ -784,7 +833,7 @@ export class WebGL3D {
     gl.vertexAttribPointer(9, 3, gl.FLOAT, false, 80, 64);
     gl.vertexAttribDivisor(9, 1);
     gl.bindVertexArray(null);
-    return { vao, count: 6, instanceBuffer };
+    return { vao, buffers, count: 6, instanceBuffer };
   }
 
   createTargets() {
@@ -864,10 +913,78 @@ export class WebGL3D {
     this.applyAnisotropy();
   }
 
+  async _uploadAssetTextures(asset, epoch) {
+    const map = new Map();
+    if (!this.gl || typeof createImageBitmap !== 'function' || typeof Blob !== 'function') return map;
+    const textures = asset.getTextures?.() || [];
+    const decoded = await Promise.all(textures.map(async (tex) => {
+      if (!tex.image?.bytes || this._disposed || epoch !== this._loadEpoch) return null;
+      try {
+        const blob = new Blob([tex.image.bytes], { type: tex.image.mimeType || 'image/webp' });
+        const bitmap = await createImageBitmap(blob);
+        return { index: tex.index, bitmap };
+      } catch {
+        return null;
+      }
+    }));
+    for (const item of decoded) {
+      if (!item) continue;
+      if (this._disposed || epoch !== this._loadEpoch || !this.gl) {
+        item.bitmap.close?.();
+        continue;
+      }
+      const gl = this.gl;
+      const glTex = gl.createTexture();
+      this.textures.add(glTex);
+      gl.bindTexture(gl.TEXTURE_2D, glTex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, item.bitmap);
+      item.bitmap.close?.();
+      gl.generateMipmap(gl.TEXTURE_2D);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      map.set(item.index, glTex);
+    }
+    return map;
+  }
+
+  _bindMaterialMaps(uniforms, material, glTextures) {
+    const gl = this.gl;
+    const albTex = material?.baseColorTexture != null ? glTextures?.get(material.baseColorTexture) : null;
+    const ormTex = material?.metallicRoughnessTexture != null ? glTextures?.get(material.metallicRoughnessTexture) : null;
+    const emTex = material?.emissiveTexture != null ? glTextures?.get(material.emissiveTexture) : null;
+    if (albTex) {
+      gl.activeTexture(gl.TEXTURE2);
+      gl.bindTexture(gl.TEXTURE_2D, albTex);
+      gl.uniform1i(uniforms.uAlbedoMap, 2);
+      gl.uniform1f(uniforms.uHasAlbedoMap, 1);
+    } else {
+      gl.uniform1f(uniforms.uHasAlbedoMap, 0);
+    }
+    if (ormTex) {
+      gl.activeTexture(gl.TEXTURE3);
+      gl.bindTexture(gl.TEXTURE_2D, ormTex);
+      gl.uniform1i(uniforms.uOrmMap, 3);
+      gl.uniform1f(uniforms.uHasOrmMap, 1);
+    } else {
+      gl.uniform1f(uniforms.uHasOrmMap, 0);
+    }
+    if (emTex) {
+      gl.activeTexture(gl.TEXTURE4);
+      gl.bindTexture(gl.TEXTURE_2D, emTex);
+      gl.uniform1i(uniforms.uEmissiveMap, 4);
+      gl.uniform1f(uniforms.uHasEmissiveMap, 1);
+    } else {
+      gl.uniform1f(uniforms.uHasEmissiveMap, 0);
+    }
+  }
+
   async load(baseUrl = 'assets/3d/', onProgress = null) {
     if (this.ready || this.loading) return this.ready;
     if (!this.init()) return false;
     this.loading = true;
+    const epoch = ++this._loadEpoch;
     try {
       const fetchBuffer = async (file) => {
         const response = await fetch(`${baseUrl}${file}`, { cache: 'no-cache' });
@@ -876,16 +993,25 @@ export class WebGL3D {
       };
       let done = 0;
       const total = CHAR_ASSETS.length + 1;
-      for (const entry of CHAR_ASSETS) {
-        const buffer = await fetchBuffer(entry.file);
-        this.models[entry.key] = new Model(this.gl, parseGLB(buffer), entry.key);
+      const charBuffers = await Promise.all(CHAR_ASSETS.map((entry) => fetchBuffer(entry.file)));
+      if (this._disposed || epoch !== this._loadEpoch) return false;
+      for (let i = 0; i < CHAR_ASSETS.length; i += 1) {
+        const entry = CHAR_ASSETS[i];
+        if (this._disposed || epoch !== this._loadEpoch) return false;
+        const asset = parseGLB(charBuffers[i]);
+        const glTextures = await this._uploadAssetTextures(asset, epoch);
+        if (this._disposed || epoch !== this._loadEpoch) return false;
+        this.models[entry.key] = new Model(this.gl, asset, entry.key, glTextures);
         done += 1;
         onProgress?.(done / total, entry.key);
       }
       const propsBuffer = await fetchBuffer('props.glb');
+      if (this._disposed || epoch !== this._loadEpoch) return false;
       const propsAsset = parseGLB(propsBuffer);
+      const propsTextures = await this._uploadAssetTextures(propsAsset, epoch);
+      if (this._disposed || epoch !== this._loadEpoch) return false;
       for (const node of propsAsset.getNodes()) {
-        this.props[node.name] = new PropModel(this.gl, propsAsset, node);
+        this.props[node.name] = new PropModel(this.gl, propsAsset, node, propsTextures);
       }
       this.propsAsset = propsAsset;
       done += 1;
@@ -899,6 +1025,90 @@ export class WebGL3D {
     } finally {
       this.loading = false;
     }
+  }
+
+  dispose() {
+    this._disposed = true;
+    this._loadEpoch += 1;
+    const gl = this.gl;
+    let vaosDeleted = 0;
+    let buffersDeleted = 0;
+    let texturesDeleted = 0;
+    let programsDeleted = 0;
+
+    if (gl) {
+      for (const model of Object.values(this.models)) {
+        for (const lod of model.lods || []) {
+          for (const prim of lod.primitives || []) {
+            if (prim.vao) { gl.deleteVertexArray(prim.vao); vaosDeleted += 1; }
+            for (const buf of prim.buffers || []) { gl.deleteBuffer(buf); buffersDeleted += 1; }
+            if (prim.indexBuffer) { gl.deleteBuffer(prim.indexBuffer); buffersDeleted += 1; }
+          }
+        }
+      }
+      for (const prop of Object.values(this.props)) {
+        if (prop.instanceBuffer) { gl.deleteBuffer(prop.instanceBuffer); buffersDeleted += 1; }
+        for (const prim of prop.primitives || []) {
+          if (prim.vao) { gl.deleteVertexArray(prim.vao); vaosDeleted += 1; }
+          for (const buf of prim.buffers || []) { gl.deleteBuffer(buf); buffersDeleted += 1; }
+          if (prim.indexBuffer) { gl.deleteBuffer(prim.indexBuffer); buffersDeleted += 1; }
+        }
+      }
+      if (this.ground) {
+        if (this.ground.vao) { gl.deleteVertexArray(this.ground.vao); vaosDeleted += 1; }
+        for (const buf of this.ground.buffers || []) { gl.deleteBuffer(buf); buffersDeleted += 1; }
+        if (this.ground.instanceBuffer) { gl.deleteBuffer(this.ground.instanceBuffer); buffersDeleted += 1; }
+      }
+      if (this.emptyVao) { gl.deleteVertexArray(this.emptyVao); vaosDeleted += 1; }
+      for (const tex of this.textures) { gl.deleteTexture(tex); texturesDeleted += 1; }
+      if (this.detailTexture) { gl.deleteTexture(this.detailTexture); texturesDeleted += 1; }
+      if (this.shadow) {
+        if (this.shadow.texture) { gl.deleteTexture(this.shadow.texture); texturesDeleted += 1; }
+        if (this.shadow.framebuffer) gl.deleteFramebuffer(this.shadow.framebuffer);
+      }
+      if (this.hdr) {
+        if (this.hdr.texture) { gl.deleteTexture(this.hdr.texture); texturesDeleted += 1; }
+        if (this.hdr.depth) gl.deleteRenderbuffer(this.hdr.depth);
+        if (this.hdr.framebuffer) gl.deleteFramebuffer(this.hdr.framebuffer);
+      }
+      if (this.msaaTarget) {
+        if (this.msaaTarget.color) gl.deleteRenderbuffer(this.msaaTarget.color);
+        if (this.msaaTarget.depth) gl.deleteRenderbuffer(this.msaaTarget.depth);
+        if (this.msaaTarget.framebuffer) gl.deleteFramebuffer(this.msaaTarget.framebuffer);
+      }
+      for (const prog of Object.values(this.programs || {})) {
+        if (prog?.program) { gl.deleteProgram(prog.program); programsDeleted += 1; }
+      }
+    }
+
+    this.textures.clear();
+    for (const bitmap of this.bitmaps) {
+      try { bitmap?.close?.(); } catch { /* ignore */ }
+    }
+    this.bitmaps.clear();
+    if (typeof URL !== 'undefined') {
+      for (const url of this.objectUrls) {
+        try { URL.revokeObjectURL?.(url); } catch { /* ignore */ }
+      }
+    }
+    this.objectUrls.clear();
+
+    this.models = {};
+    this.props = {};
+    this.propsAsset = null;
+    this.programs = null;
+    this.ground = null;
+    this.emptyVao = null;
+    this.detailTexture = null;
+    this.shadow = null;
+    this.hdr = null;
+    this.msaaTarget = null;
+    this.ready = false;
+    this.loading = false;
+    this.width = 0;
+    this.height = 0;
+    this.gl = null;
+    return { vaosDeleted, buffersDeleted, texturesDeleted, programsDeleted };
   }
 
   // ── frame ───────────────────────────────────────────────────────────────
@@ -1007,6 +1217,7 @@ export class WebGL3D {
     gl.uniform1f(inst.uniforms.uMetallic, 0);
     gl.uniform1f(inst.uniforms.uRoughness, 0.97);
     gl.uniform3fv(inst.uniforms.uEmissive, [0, 0, 0]);
+    this._bindMaterialMaps(inst.uniforms, null, null);
     gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, 1);
     this.stats.drawCalls += 1;
     this.stats.triangles += 2;
@@ -1040,6 +1251,7 @@ export class WebGL3D {
         gl.uniform1f(skinProgram.uniforms.uMetallic, material.metallic);
         gl.uniform1f(skinProgram.uniforms.uRoughness, material.roughness);
         gl.uniform3fv(skinProgram.uniforms.uEmissive, material.emissive);
+        this._bindMaterialMaps(skinProgram.uniforms, material, model.glTextures);
         gl.bindVertexArray(primitive.vao);
         if (primitive.indexBuffer) {
           gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, primitive.indexBuffer);
@@ -1300,6 +1512,7 @@ export class WebGL3D {
         gl.uniform1f(program.uniforms.uRoughness, material.roughness);
         gl.uniform3fv(program.uniforms.uEmissive, material.emissive);
         gl.uniform1f(program.uniforms.uShadowOn, state.shadowsOn ? 1 : 0);
+        this._bindMaterialMaps(program.uniforms, material, prop.glTextures);
         if (primitive.indexBuffer) {
           gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, primitive.indexBuffer);
           gl.drawElementsInstanced(gl.TRIANGLES, primitive.indexCount, gl.UNSIGNED_SHORT, 0, group.length);

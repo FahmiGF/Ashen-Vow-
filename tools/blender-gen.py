@@ -257,6 +257,54 @@ def render_to(path):
     bpy.ops.render.render(write_still=True)
 
 
+def tri_count(mesh_obj):
+    return sum(max(1, len(p.vertices) - 2) for p in mesh_obj.data.polygons)
+
+
+def ensure_uvs(mesh_obj):
+    if mesh_obj.data.uv_layers:
+        return
+    bpy.ops.object.select_all(action='DESELECT')
+    mesh_obj.select_set(True)
+    bpy.context.view_layer.objects.active = mesh_obj
+    bpy.ops.object.mode_set(mode='EDIT')
+    bpy.ops.mesh.select_all(action='SELECT')
+    bpy.ops.uv.smart_project(angle_limit=1.15, island_margin=0.02)
+    bpy.ops.object.mode_set(mode='OBJECT')
+
+
+def apply_modifier(mesh_obj, mod):
+    bpy.ops.object.select_all(action='DESELECT')
+    mesh_obj.select_set(True)
+    bpy.context.view_layer.objects.active = mesh_obj
+    bpy.ops.object.modifier_apply(modifier=mod.name)
+
+
+def normalize_tri_budget(mesh_obj, min_tris, max_tris):
+    """Adjust mesh triangle count into [min_tris, max_tris] while preserving vertex groups."""
+    tri_mod = mesh_obj.modifiers.new("Triangulate", 'TRIANGULATE')
+    apply_modifier(mesh_obj, tri_mod)
+
+    count = tri_count(mesh_obj)
+    if count < min_tris:
+        sub = mesh_obj.modifiers.new("Subsurf", 'SUBSURF')
+        sub.subdivision_type = 'SIMPLE'
+        sub.levels = 1
+        sub.render_levels = 1
+        apply_modifier(mesh_obj, sub)
+        tri2 = mesh_obj.modifiers.new("Triangulate2", 'TRIANGULATE')
+        apply_modifier(mesh_obj, tri2)
+        count = tri_count(mesh_obj)
+
+    if count > max_tris:
+        target = int((min_tris + max_tris) * 0.5)
+        dec = mesh_obj.modifiers.new("DecimateLOD0", 'DECIMATE')
+        dec.decimate_type = 'COLLAPSE'
+        dec.ratio = max(0.08, min(0.98, target / max(1, count)))
+        apply_modifier(mesh_obj, dec)
+    return tri_count(mesh_obj)
+
+
 def export_glb(path, objects):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     bpy.ops.object.select_all(action='DESELECT')
@@ -274,6 +322,29 @@ def export_glb(path, objects):
         export_skins=True,
         export_materials='EXPORT',
     )
+
+
+def export_with_lod1(arm, mesh_obj, lod0_path, lod1_path, decimate_ratio=0.54):
+    """Export LOD0 and a 40-50% decimated LOD1 GLB."""
+    ensure_uvs(mesh_obj)
+    export_objs = [o for o in (arm, mesh_obj) if o is not None]
+    export_glb(lod0_path, export_objs)
+
+    lod1_mesh = mesh_obj.copy()
+    lod1_mesh.data = mesh_obj.data.copy()
+    lod1_mesh.name = f"{mesh_obj.name}_LOD1"
+    bpy.context.collection.objects.link(lod1_mesh)
+    if arm:
+        lod1_mesh.parent = arm
+    dec = lod1_mesh.modifiers.new("DecimateLOD1", 'DECIMATE')
+    dec.decimate_type = 'COLLAPSE'
+    dec.ratio = decimate_ratio
+    apply_modifier(lod1_mesh, dec)
+    export_lod1_objs = [o for o in (arm, lod1_mesh) if o is not None]
+    export_glb(lod1_path, export_lod1_objs)
+    lod1_tris = tri_count(lod1_mesh)
+    bpy.data.objects.remove(lod1_mesh, do_unlink=True)
+    return tri_count(mesh_obj), lod1_tris
 
 
 # ── campaign bosses ────────────────────────────────────────────────────────
@@ -522,6 +593,7 @@ def build_character(kind, out_root):
     parts, bones, idle_amp, attack = builder()
     arm = build_armature(bones)
     mesh = join_parts(parts)
+    lod0_tris = normalize_tri_budget(mesh, 1650, 3600)
     modifier = mesh.modifiers.new("Armature", 'ARMATURE')
     modifier.object = arm
     mesh.parent = arm
@@ -537,8 +609,10 @@ def build_character(kind, out_root):
     add_light('AREA', (0.4, 3.4, 3.6), 420, (1.0, 0.42, 0.28), 3.0, focus)
 
     render_to(os.path.join(out_root, 'assets', 'blender', 'renders', f'char_{kind}.png'))
-    export_glb(os.path.join(out_root, 'assets', 'blender', 'characters', f'{kind}.glb'), [arm, mesh])
-    return f"boss {kind} · {label}"
+    lod0_path = os.path.join(out_root, 'assets', 'blender', 'characters', f'{kind}.glb')
+    lod1_path = os.path.join(out_root, 'assets', 'blender', 'characters', f'{kind}_lod1.glb')
+    _, lod1_tris = export_with_lod1(arm, mesh, lod0_path, lod1_path, decimate_ratio=0.54)
+    return f"boss {kind} · {label} ({lod0_tris}/{lod1_tris} tris)"
 
 
 # ── mode backdrops ─────────────────────────────────────────────────────────
@@ -847,6 +921,289 @@ def build_backdrop(kind, out_root):
     return f"backdrop {kind}"
 
 
+# ── story characters, towers, and defense sprite atlases ───────────────────
+
+STORY_CHAR_IDS = ['sovereign_seraph', 'devilish_scum', 'blank_author', 'treaty_breaker']
+
+TOWER_SPECS = {
+    'ballista':       {'accent': (0.84, 0.69, 0.44), 'style': 'bolt'},
+    'catapult':       {'accent': (0.73, 0.54, 0.35), 'style': 'lob'},
+    'mage_tower':     {'accent': (0.54, 0.52, 0.91), 'style': 'orb'},
+    'frost_spire':    {'accent': (0.48, 0.78, 0.91), 'style': 'spire'},
+    'cannon_tower':   {'accent': (0.73, 0.46, 0.31), 'style': 'cannon'},
+    'trebuchet':      {'accent': (0.79, 0.64, 0.42), 'style': 'lob'},
+    'flame_keep':     {'accent': (0.94, 0.52, 0.31), 'style': 'flame'},
+    'poison_grove':   {'accent': (0.47, 0.73, 0.36), 'style': 'grove'},
+    'tesla_coil':     {'accent': (0.49, 0.85, 0.91), 'style': 'coil'},
+    'sniper_nest':    {'accent': (0.85, 0.82, 0.71), 'style': 'sniper'},
+    'holy_chapel':    {'accent': (0.94, 0.84, 0.54), 'style': 'chapel'},
+    'rift_obelisk':   {'accent': (0.71, 0.48, 0.87), 'style': 'obelisk'},
+    'vow_banner':     {'accent': (0.89, 0.76, 0.49), 'style': 'banner'},
+    'spirit_lantern': {'accent': (0.66, 0.90, 0.84), 'style': 'lantern'},
+    'echo_monolith':  {'accent': (0.71, 0.64, 1.00), 'style': 'monolith'},
+    'grave_bell':     {'accent': (0.85, 0.77, 0.54), 'style': 'bell'},
+    'ash_forge':      {'accent': (0.90, 0.54, 0.36), 'style': 'forge'},
+    'watcher_eye':    {'accent': (0.94, 0.66, 0.47), 'style': 'eye'},
+    'spiral_anchor':  {'accent': (0.56, 0.71, 1.00), 'style': 'anchor'},
+    'hourglass':      {'accent': (0.85, 0.75, 1.00), 'style': 'hourglass'},
+}
+
+DEFENSE_BOSS_SPECS = {
+    'bone_colossus':    {'body': (0.78, 0.72, 0.58), 'armor': (0.28, 0.24, 0.20), 'glow': (1.00, 0.82, 0.48), 'shape': 'colossus'},
+    'ember_wyrm':       {'body': (0.16, 0.11, 0.10), 'armor': (0.35, 0.14, 0.10), 'glow': (1.00, 0.45, 0.16), 'shape': 'wyrm'},
+    'plague_matriarch': {'body': (0.24, 0.30, 0.18), 'armor': (0.36, 0.18, 0.40), 'glow': (0.56, 0.94, 0.42), 'shape': 'matriarch'},
+    'iron_warden':      {'body': (0.22, 0.24, 0.28), 'armor': (0.48, 0.52, 0.58), 'glow': (0.65, 0.85, 1.00), 'shape': 'warden'},
+    'frost_titan':      {'body': (0.28, 0.44, 0.56), 'armor': (0.55, 0.78, 0.92), 'glow': (0.68, 0.96, 1.00), 'shape': 'titan'},
+    'ashen_sovereign':  {'body': (0.14, 0.12, 0.15), 'armor': (0.76, 0.56, 0.22), 'glow': (1.00, 0.82, 0.35), 'shape': 'sovereign'},
+    'spiral_tyrant':    {'body': (0.18, 0.14, 0.26), 'armor': (0.52, 0.40, 0.72), 'glow': (0.80, 0.66, 1.00), 'shape': 'sovereign'},
+    'lantern_devourer': {'body': (0.15, 0.13, 0.12), 'armor': (0.42, 0.26, 0.18), 'glow': (1.00, 0.80, 0.44), 'shape': 'colossus'},
+    'spiral_choir':     {'body': (0.22, 0.24, 0.34), 'armor': (0.74, 0.76, 0.82), 'glow': (0.76, 0.84, 1.00), 'shape': 'choir'},
+    'vasska':           {'body': (0.18, 0.18, 0.21), 'armor': (0.54, 0.44, 0.28), 'glow': (1.00, 0.48, 0.26), 'shape': 'bellwarden'},
+    'orsella':          {'body': (0.76, 0.74, 0.72), 'armor': (0.24, 0.20, 0.28), 'glow': (0.78, 0.90, 1.00), 'shape': 'weaver'},
+    'malkor':           {'body': (0.20, 0.12, 0.10), 'armor': (0.44, 0.24, 0.16), 'glow': (1.00, 0.42, 0.12), 'shape': 'siegebreaker'},
+    'hollow_choir':     {'body': (0.24, 0.26, 0.32), 'armor': (0.82, 0.80, 0.72), 'glow': (0.62, 0.82, 1.00), 'shape': 'choir'},
+    'rift_sovereign':   {'body': (0.16, 0.10, 0.24), 'armor': (0.56, 0.32, 0.84), 'glow': (0.88, 0.56, 1.00), 'shape': 'sovereign'},
+}
+
+
+def _import_glb_clean(filepath):
+    bpy.ops.import_scene.gltf(filepath=filepath)
+    for o in list(bpy.data.objects):
+        if o.type == 'MESH' and not o.vertex_groups and o.parent is None and o.name.startswith('Icosphere'):
+            bpy.data.objects.remove(o, do_unlink=True)
+    arms = [o for o in bpy.data.objects if o.type == 'ARMATURE']
+    meshes = [o for o in bpy.data.objects if o.type == 'MESH']
+    arm = arms[0] if arms else None
+    mesh = meshes[0] if meshes else None
+    if len(meshes) > 1:
+        bpy.ops.object.select_all(action='DESELECT')
+        for m in meshes:
+            m.select_set(True)
+        bpy.context.view_layer.objects.active = meshes[0]
+        bpy.ops.object.join()
+        mesh = bpy.context.object
+    return arm, mesh
+
+
+def _extract_vgroup_copy(src_mesh, keep_group, new_name):
+    obj = src_mesh.copy()
+    obj.data = src_mesh.data.copy()
+    obj.name = new_name
+    bpy.context.collection.objects.link(obj)
+    obj.parent = None
+    for mod in list(obj.modifiers):
+        obj.modifiers.remove(mod)
+    vg = obj.vertex_groups.get(keep_group)
+    if vg is not None:
+        keep_idx = vg.index
+        import bmesh
+        bm = bmesh.new()
+        bm.from_mesh(obj.data)
+        deform = bm.verts.layers.deform.active
+        to_del = []
+        if deform is not None:
+            for v in bm.verts:
+                weights = v[deform]
+                if weights.get(keep_idx, 0.0) <= 0.01:
+                    to_del.append(v)
+        if to_del and len(to_del) < len(bm.verts):
+            bmesh.ops.delete(bm, geom=to_del, context='VERTS')
+        bm.to_mesh(obj.data)
+        bm.free()
+        obj.data.update()
+    return obj
+
+
+def _make_emissive_only(mesh_obj):
+    for i, mat in enumerate(list(mesh_obj.data.materials)):
+        if not mat:
+            continue
+        copy_mat = mat.copy()
+        mesh_obj.data.materials[i] = copy_mat
+        copy_mat.use_nodes = True
+        bsdf = copy_mat.node_tree.nodes.get("Principled BSDF")
+        if not bsdf:
+            continue
+        orig_base = tuple(bsdf.inputs["Base Color"].default_value[:3])
+        em_strength = bsdf.inputs["Emission Strength"].default_value if "Emission Strength" in bsdf.inputs else 0.0
+        is_accent = ('accent' in copy_mat.name.lower()) or ('glow' in copy_mat.name.lower()) or ('ember' in copy_mat.name.lower()) or em_strength > 0.05
+        bsdf.inputs["Base Color"].default_value = (0.0, 0.0, 0.0, 1.0)
+        bsdf.inputs["Metallic"].default_value = 0.0
+        bsdf.inputs["Roughness"].default_value = 1.0
+        if "Specular IOR Level" in bsdf.inputs:
+            bsdf.inputs["Specular IOR Level"].default_value = 0.0
+        if is_accent:
+            em_col = orig_base
+            for ename in ("Emission Color", "Emission"):
+                if ename in bsdf.inputs:
+                    cur = tuple(bsdf.inputs[ename].default_value[:3])
+                    if max(cur) > 0.05:
+                        em_col = cur
+                    bsdf.inputs[ename].default_value = (*em_col, 1.0)
+            if "Emission Strength" in bsdf.inputs:
+                bsdf.inputs["Emission Strength"].default_value = max(2.2, em_strength * 1.4)
+        else:
+            if "Emission Strength" in bsdf.inputs:
+                bsdf.inputs["Emission Strength"].default_value = 0.0
+
+
+def _render_multi_angle_frames(out_dir, base_obj, turret_obj, size=64, cam_loc=(0, -3.4, 4.6), target=(0, 0, 0.65), lens=46):
+    os.makedirs(out_dir, exist_ok=True)
+    scene = setup_render(size, size, sky=(0.015, 0.017, 0.022), transparent=True)
+    scene.eevee.taa_render_samples = 6
+    add_camera(cam_loc, target, lens=lens)
+    lights = [
+        add_light('AREA', (2.8, -3.2, 5.2), 580, (1.0, 0.90, 0.78), 4.0, target),
+        add_light('AREA', (-3.0, -1.6, 3.0), 240, (0.62, 0.76, 1.0), 4.0, target),
+        add_light('AREA', (0.0, 3.2, 3.8), 320, (1.0, 0.65, 0.42), 3.0, target),
+    ]
+
+    # 1. Base layer (static plinth)
+    if base_obj and turret_obj and base_obj != turret_obj:
+        base_obj.hide_render = False
+        turret_obj.hide_render = True
+        render_to(os.path.join(out_dir, 'base.png'))
+        base_obj.hide_render = True
+        turret_obj.hide_render = False
+    elif base_obj:
+        base_obj.hide_render = False
+        render_to(os.path.join(out_dir, 'base.png'))
+
+    # 2. Rotating turret / directional body across 8 angles (0..315 deg)
+    rot_target = turret_obj or base_obj
+    for idx in range(8):
+        rot_target.rotation_euler = (0.0, 0.0, DEG(idx * 45.0))
+        render_to(os.path.join(out_dir, f'turret_{idx}.png'))
+
+    # 3. Emissive glow layer across 8 angles
+    _make_emissive_only(rot_target)
+    for lgt in lights:
+        lgt.data.energy = 0.0
+    bg = scene.world.node_tree.nodes.get("Background")
+    if bg:
+        bg.inputs[0].default_value = (0.0, 0.0, 0.0, 1.0)
+        bg.inputs[1].default_value = 0.0
+    for idx in range(8):
+        rot_target.rotation_euler = (0.0, 0.0, DEG(idx * 45.0))
+        render_to(os.path.join(out_dir, f'emissive_{idx}.png'))
+
+
+def build_story_character(kind, out_root):
+    reset_scene()
+    glb_path = os.path.join(out_root, 'assets', 'blender', 'characters', f'{kind}.glb')
+    lod1_path = os.path.join(out_root, 'assets', 'blender', 'characters', f'{kind}_lod1.glb')
+    arm, mesh = _import_glb_clean(glb_path)
+    lod0_tris = normalize_tri_budget(mesh, 1650, 3600)
+    _, lod1_tris = export_with_lod1(arm, mesh, glb_path, lod1_path, decimate_ratio=0.54)
+    return f"story {kind} ({lod0_tris}/{lod1_tris} tris)"
+
+
+def _fallback_tower_parts(kind, accent):
+    stone = (0.16, 0.15, 0.18)
+    trim = (0.86, 0.72, 0.40)
+    bones = {
+        'base': ((0, 0, 0), (0, 0, 0.45), None),
+        'turret_head': ((0, 0, 0.45), (0, 0, 1.45), 'base'),
+    }
+    parts = [
+        (cylinder((0, 0, 0.22), 0.72, 0.44, stone, vertices=10, rough=0.75), 'base'),
+        (cylinder((0, 0, 0.48), 0.56, 0.12, trim, vertices=10, metallic=0.65, rough=0.32), 'base'),
+        (cylinder((0, 0, 0.90), 0.34, 0.72, stone, vertices=10, rough=0.55), 'turret_head'),
+        (cube((0, -0.35, 1.05), (0.20, 0.55, 0.18), trim, metallic=0.6, rough=0.35), 'turret_head'),
+        (sphere((0, 0, 1.38), 0.22, accent, emission=accent, strength=2.2), 'turret_head'),
+    ]
+    return parts, bones
+
+
+def build_tower(kind, out_root, render_sprites=True):
+    reset_scene()
+    glb_path = os.path.join(out_root, 'assets', 'blender', 'towers', f'{kind}.glb')
+    lod1_path = os.path.join(out_root, 'assets', 'blender', 'towers', f'{kind}_lod1.glb')
+    if os.path.exists(glb_path):
+        arm, mesh = _import_glb_clean(glb_path)
+    else:
+        spec = TOWER_SPECS[kind]
+        parts, bones = _fallback_tower_parts(kind, spec['accent'])
+        arm = build_armature(bones)
+        mesh = join_parts(parts)
+        mod = mesh.modifiers.new("Armature", 'ARMATURE')
+        mod.object = arm
+        mesh.parent = arm
+        animate(arm, 'Idle', {1: {'turret_head': {'rot': (0, 0, 0)}}, 20: {'turret_head': {'rot': (0, 0, 12)}}, 40: {'turret_head': {'rot': (0, 0, 0)}}})
+        animate(arm, 'Fire', {1: {'turret_head': {'loc': (0, 0, 0)}}, 6: {'turret_head': {'loc': (0, 0.12, 0)}}, 18: {'turret_head': {'loc': (0, 0, 0)}}})
+
+    lod0_tris = normalize_tri_budget(mesh, 460, 840)
+    _, lod1_tris = export_with_lod1(arm, mesh, glb_path, lod1_path, decimate_ratio=0.54)
+
+    # Render clean portrait
+    setup_render(256, 256, sky=(0.015, 0.017, 0.022), transparent=True)
+    add_camera((1.8, -3.8, 3.0), (0, 0, 0.65), lens=44)
+    add_light('AREA', (2.8, -3.2, 5.2), 620, (1.0, 0.90, 0.78), 4.0, (0, 0, 0.65))
+    add_light('AREA', (-3.0, -1.6, 3.0), 250, (0.62, 0.76, 1.0), 4.0, (0, 0, 0.65))
+    render_to(os.path.join(out_root, 'assets', 'blender', 'renders', f'tower_{kind}.png'))
+
+    if render_sprites:
+        base_obj = _extract_vgroup_copy(mesh, 'base', f'{kind}_base')
+        turret_obj = _extract_vgroup_copy(mesh, 'turret_head', f'{kind}_turret')
+        mesh.hide_render = True
+        frames_dir = os.path.join(out_root, 'assets', 'sprites', 'defense', '_frames', 'towers', kind)
+        _render_multi_angle_frames(frames_dir, base_obj, turret_obj, size=64, cam_loc=(0.0, -3.1, 4.3), target=(0, 0, 0.65), lens=42)
+
+    return f"tower {kind} ({lod0_tris}/{lod1_tris} tris)"
+
+
+def _build_defense_boss_mesh(kind):
+    spec = DEFENSE_BOSS_SPECS[kind]
+    body_c, armor_c, glow_c = spec['body'], spec['armor'], spec['glow']
+    shape = spec['shape']
+    bones = {
+        'root': ((0, 0, 0), (0, 0, 0.9), None),
+        'torso': ((0, 0, 0.9), (0, 0, 1.65), 'root'),
+        'head': ((0, 0, 1.65), (0, 0, 2.1), 'torso'),
+    }
+    parts = [
+        (cylinder((0, 0, 0.45), 0.34, 0.86, armor_c, vertices=12, metallic=0.45, rough=0.45), 'root'),
+        (sphere((0, 0, 1.25), 0.56, body_c, scale=(1.05, 0.85, 1.05), rough=0.55), 'torso'),
+        (sphere((-0.56, 0, 1.50), 0.24, armor_c, metallic=0.65, rough=0.35), 'torso'),
+        (sphere((0.56, 0, 1.50), 0.24, armor_c, metallic=0.65, rough=0.35), 'torso'),
+        (cube((0, 0, 1.85), (0.42, 0.36, 0.36), armor_c, metallic=0.55, rough=0.4), 'head'),
+        (sphere((-0.14, -0.20, 1.88), 0.06, glow_c, emission=glow_c, strength=3.0), 'head'),
+        (sphere((0.14, -0.20, 1.88), 0.06, glow_c, emission=glow_c, strength=3.0), 'head'),
+        (sphere((0, -0.45, 1.28), 0.16, glow_c, emission=glow_c, strength=2.6), 'torso'),
+    ]
+    if shape in ('bellwarden', 'warden'):
+        parts.append((cone((0.72, 0, 1.35), 0.24, 0.06, 0.60, armor_c, metallic=0.75, rough=0.3), 'torso'))
+        parts.append((sphere((0.72, 0, 1.08), 0.08, glow_c, emission=glow_c, strength=2.8), 'torso'))
+    elif shape == 'weaver':
+        for i in range(4):
+            a = -0.6 + i * 0.4
+            parts.append((cone((-0.65, a, 0.85), 0.08, 0.01, 1.1, armor_c, rotation=(0, 55, 0)), 'root'))
+            parts.append((cone((0.65, a, 0.85), 0.08, 0.01, 1.1, armor_c, rotation=(0, -55, 0)), 'root'))
+    elif shape in ('choir', 'sovereign'):
+        parts.append((torus((0, 0, 1.80), 0.68, 0.045, glow_c, rotation=(90, 0, 0), emission=glow_c, strength=2.0), 'head'))
+    elif shape == 'wyrm':
+        parts.append((cube((-0.90, 0.05, 1.55), (0.95, 0.08, 0.55), armor_c, rotation=(0, 0, 15)), 'torso'))
+        parts.append((cube((0.90, 0.05, 1.55), (0.95, 0.08, 0.55), armor_c, rotation=(0, 0, -15)), 'torso'))
+    elif shape in ('siegebreaker', 'colossus', 'titan'):
+        parts.append((cone((-0.24, 0, 2.22), 0.08, 0.0, 0.42, glow_c, rotation=(0, 22, 0), emission=glow_c, strength=2.0), 'head'))
+        parts.append((cone((0.24, 0, 2.22), 0.08, 0.0, 0.42, glow_c, rotation=(0, -22, 0), emission=glow_c, strength=2.0), 'head'))
+    arm = build_armature(bones)
+    mesh = join_parts(parts)
+    mod = mesh.modifiers.new("Armature", 'ARMATURE')
+    mod.object = arm
+    mesh.parent = arm
+    return arm, mesh
+
+
+def build_defense_boss_sprites(kind, out_root):
+    reset_scene()
+    arm, mesh = _build_defense_boss_mesh(kind)
+    frames_dir = os.path.join(out_root, 'assets', 'sprites', 'defense', '_frames', 'bosses', kind)
+    # Render base ring/silhouette + 8-angle boss body + 8-angle emissive
+    _render_multi_angle_frames(frames_dir, mesh, mesh, size=80, cam_loc=(0.0, -4.4, 5.2), target=(0, 0, 1.05), lens=44)
+    return f"defense boss sprites {kind}"
+
+
 # ── entry point ────────────────────────────────────────────────────────────
 
 def main():
@@ -861,6 +1218,15 @@ def main():
     for kind in BOSS_BUILDERS:
         if not only or kind in only or "bosses" in only:
             jobs.append(("boss", kind))
+    for kind in STORY_CHAR_IDS:
+        if not only or kind in only or "story_chars" in only or "characters" in only:
+            jobs.append(("story", kind))
+    for kind in TOWER_SPECS:
+        if not only or kind in only or "towers" in only or "defense_sprites" in only:
+            jobs.append(("tower", kind))
+    for kind in DEFENSE_BOSS_SPECS:
+        if not only or kind in only or "defense_bosses" in only or "defense_sprites" in only:
+            jobs.append(("defense_boss", kind))
     for kind in BACKDROP_BUILDERS:
         if not only or kind in only or "backdrops" in only:
             jobs.append(("backdrop", kind))
@@ -874,6 +1240,12 @@ def main():
         try:
             if job == "boss":
                 label = build_character(kind, root)
+            elif job == "story":
+                label = build_story_character(kind, root)
+            elif job == "tower":
+                label = build_tower(kind, root, render_sprites=True)
+            elif job == "defense_boss":
+                label = build_defense_boss_sprites(kind, root)
             else:
                 label = build_backdrop(kind, root)
             print(f"OK  {label}")

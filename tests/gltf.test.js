@@ -321,3 +321,18 @@ test('renderer status reports honest capability state without a GPU', () => {
   assert.equal(caps.rayTracing, false, 'ray tracing is never claimed');
   assert.equal(caps.vramTelemetry, false);
 });
+
+test('3D GLB kit uses quantized attributes, packed WebP ORM textures, and stays <= 3.5 MiB total', () => {
+  let totalBytes = 0;
+  for (const file of files) {
+    const asset = load(file);
+    totalBytes += asset.bytes.byteLength;
+    const comp = asset.compressionInfo();
+    assert.ok(comp.quantizedAccessors > 0, `${file} uses quantized vertex/animation accessors`);
+    assert.ok(comp.images.length >= 3, `${file} embeds packed Albedo + ORM + Emissive WebP images`);
+    assert.ok(comp.images.every((img) => img.mimeType === 'image/webp'), `${file} images are WebP`);
+    assert.ok(comp.ormPackedMaterials >= 1, `${file} binds packed ORM (AO/Roughness/Metallic)`);
+    assert.ok(comp.extensionsUsed.includes('EXT_texture_webp'), `${file} declares EXT_texture_webp`);
+  }
+  assert.ok(totalBytes <= 3.5 * 1024 * 1024, `assets/3d total ${totalBytes} <= 3.5 MiB`);
+});
