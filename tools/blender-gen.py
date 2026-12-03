@@ -1,8 +1,9 @@
-# Ashen Vow — Blender asset generator (v0.47.0 pipeline extension).
+# Ashen Vow — Blender asset generator (v0.48.0 pipeline extension).
 #
 # Headless bpy authoring for the assets declared in src/blender_assets.js.
 # It builds procedural low-poly geometry, rigs it with a small armature,
-# bakes Idle / Walk / Attack actions, renders an EEVEE still and exports GLB.
+# bakes Idle / Walk / Attack actions (towers bake Idle / Fire), renders an
+# EEVEE still and exports GLB.
 #
 #   blender -b --factory-startup -P tools/blender-gen.py -- <project-root> [only...]
 #
@@ -541,6 +542,171 @@ def build_character(kind, out_root):
     return f"boss {kind} · {label}"
 
 
+# ── Wave Defense towers ────────────────────────────────────────────────────
+# Every tower is a two-bone rig: a fixed base and a turret head that sways on
+# Idle and recoils on Fire. The exporter names the joined mesh and armature so
+# the runtime loader sees the same <id>_Mesh / <id>_Armature contract as the
+# twenty committed towers.
+
+TOWER_STONE = (0.17, 0.18, 0.21)
+TOWER_TRIM = (0.38, 0.40, 0.47)
+TOWER_WOOD = (0.30, 0.21, 0.13)
+TOWER_STEEL = (0.52, 0.55, 0.62)
+TOWER_GOLD = (0.72, 0.55, 0.22)
+TOWER_VIOLET = (0.62, 0.44, 1.0)
+TOWER_EMBER = (1.0, 0.46, 0.12)
+
+
+def tower_bones(top=1.7):
+    return {
+        'base': ((0, 0, 0.0), (0, 0, 0.42), None),
+        'turret_head': ((0, 0, 0.55), (0, 0, top), 'base'),
+    }
+
+
+def tower_footing(radius=0.62, color=TOWER_STONE, trim=TOWER_TRIM):
+    return [
+        (cylinder((0, 0, 0.12), radius, 0.24, color, vertices=10), 'base'),
+        (cylinder((0, 0, 0.30), radius * 0.76, 0.14, trim, vertices=10, metallic=0.45, rough=0.4), 'base'),
+    ]
+
+
+def tower_storm_lance():
+    bones = tower_bones(1.95)
+    parts = tower_footing()
+    parts += [
+        (cone((0, 0, 0.95), 0.26, 0.16, 0.55, TOWER_TRIM, metallic=0.5, rough=0.4), 'base'),
+        (cylinder((0, 0, 1.20), 0.11, 1.10, TOWER_STEEL, metallic=0.65, rough=0.3), 'turret_head'),
+        (torus((0, 0, 1.02), 0.22, 0.035, TOWER_STEEL, metallic=0.7, rough=0.3), 'turret_head'),
+        (sphere((0, 0, 1.52), 0.15, TOWER_VIOLET, emission=TOWER_VIOLET, strength=3.4), 'turret_head'),
+        (torus((0, 0, 1.52), 0.30, 0.022, TOWER_VIOLET, rotation=(90, 0, 0), emission=TOWER_VIOLET, strength=2.0), 'turret_head'),
+        (torus((0, 0, 1.66), 0.24, 0.018, TOWER_VIOLET, rotation=(90, 0, 0), emission=TOWER_VIOLET, strength=1.5), 'turret_head'),
+        (cone((0, 0, 2.02), 0.19, 0.0, 0.56, TOWER_STEEL, metallic=0.8, rough=0.22), 'turret_head'),
+        (cube((-0.20, 0, 1.78), (0.34, 0.05, 0.10), TOWER_STEEL, rotation=(0, 32, 0), metallic=0.7, rough=0.3), 'turret_head'),
+        (cube((0.20, 0, 1.78), (0.34, 0.05, 0.10), TOWER_STEEL, rotation=(0, -32, 0), metallic=0.7, rough=0.3), 'turret_head'),
+    ]
+    return parts, bones, 1.6, None
+
+
+def tower_pyre_altar():
+    bones = tower_bones(1.5)
+    parts = tower_footing(0.72, (0.15, 0.13, 0.12), (0.28, 0.19, 0.16))
+    parts += [
+        (cylinder((0, 0, 0.62), 0.46, 0.42, (0.19, 0.15, 0.13), vertices=10, rough=0.8), 'base'),
+        (cone((0, 0, 0.92), 0.52, 0.34, 0.26, (0.24, 0.18, 0.15), rough=0.7), 'base'),
+        (cone((0, 0, 1.06), 0.46, 0.34, 0.20, (0.10, 0.09, 0.09), rough=0.6, metallic=0.3), 'turret_head'),
+        (cylinder((0, 0, 1.15), 0.30, 0.05, (1.0, 0.40, 0.08), emission=(1.0, 0.40, 0.08), strength=2.4), 'turret_head'),
+        (cone((0, 0, 1.42), 0.20, 0.0, 0.58, (1.0, 0.38, 0.06), emission=(1.0, 0.38, 0.06), strength=2.2, vertices=8), 'turret_head'),
+        (cone((-0.15, 0.08, 1.30), 0.12, 0.0, 0.40, (1.0, 0.62, 0.16), emission=(1.0, 0.62, 0.16), strength=2.0, vertices=7), 'turret_head'),
+        (cone((0.16, -0.06, 1.27), 0.10, 0.0, 0.32, (1.0, 0.30, 0.05), emission=(1.0, 0.30, 0.05), strength=1.8, vertices=7), 'turret_head'),
+        (sphere((-0.32, 0.14, 1.66), 0.035, (1.0, 0.72, 0.25), emission=(1.0, 0.72, 0.25), strength=4.0), 'turret_head'),
+        (sphere((0.30, -0.18, 1.78), 0.026, (1.0, 0.55, 0.15), emission=(1.0, 0.55, 0.15), strength=4.0), 'turret_head'),
+    ]
+    return parts, bones, 1.2, {
+        1: {'turret_head': {'rot': (0, 0, 0), 'loc': (0, 0, 0)}},
+        4: {'turret_head': {'rot': (-3, 0, 0), 'loc': (0, 0, 0.10)}},
+        10: {'turret_head': {'rot': (2, 0, 0), 'loc': (0, 0, -0.02)}},
+        16: {'turret_head': {'rot': (0, 0, 0), 'loc': (0, 0, 0)}},
+    }
+
+
+def tower_twin_ballista():
+    bones = tower_bones(1.6)
+    parts = tower_footing(0.60, TOWER_WOOD, (0.42, 0.33, 0.22))
+    parts += [
+        (cylinder((0, 0, 0.42), 0.30, 0.10, TOWER_TRIM, vertices=8, metallic=0.4, rough=0.45), 'base'),
+        (cube((0, 0, 0.62), (0.22, 0.72, 0.20), TOWER_WOOD, rough=0.7), 'turret_head'),
+        (cylinder((0, 0.16, 0.72), 0.10, 0.30, TOWER_STEEL, rotation=(90, 0, 0), metallic=0.6, rough=0.35), 'turret_head'),
+        (cube((-0.26, -0.26, 0.72), (0.44, 0.07, 0.09), TOWER_WOOD, rotation=(0, 0, 34), rough=0.65), 'turret_head'),
+        (cube((0.26, -0.26, 0.72), (0.44, 0.07, 0.09), TOWER_WOOD, rotation=(0, 0, -34), rough=0.65), 'turret_head'),
+        (cylinder((0, -0.30, 0.72), 0.014, 0.66, (0.72, 0.68, 0.60), rotation=(90, 0, 0), rough=0.5), 'turret_head'),
+        (cylinder((-0.12, -0.16, 0.80), 0.022, 0.70, TOWER_STEEL, rotation=(90, 0, 0), metallic=0.7, rough=0.3), 'turret_head'),
+        (cylinder((0.12, -0.16, 0.80), 0.022, 0.70, TOWER_STEEL, rotation=(90, 0, 0), metallic=0.7, rough=0.3), 'turret_head'),
+        (cone((-0.12, -0.52, 0.80), 0.04, 0.0, 0.14, TOWER_TRIM, rotation=(-90, 0, 0), metallic=0.7, rough=0.3), 'turret_head'),
+        (cone((0.12, -0.52, 0.80), 0.04, 0.0, 0.14, TOWER_TRIM, rotation=(-90, 0, 0), metallic=0.7, rough=0.3), 'turret_head'),
+    ]
+    return parts, bones, 1.4, {
+        1: {'turret_head': {'rot': (0, 0, 0), 'loc': (0, 0, 0)}},
+        3: {'turret_head': {'rot': (0, 0, 0), 'loc': (0, -0.14, 0)}},
+        8: {'turret_head': {'rot': (0, 0, 4), 'loc': (0, 0.04, 0)}},
+        16: {'turret_head': {'rot': (0, 0, 0), 'loc': (0, 0, 0)}},
+    }
+
+
+def tower_tithe_altar():
+    bones = tower_bones(1.65)
+    parts = tower_footing(0.68, (0.20, 0.19, 0.20), TOWER_GOLD)
+    parts += [
+        (cube((0, 0, 0.60), (0.88, 0.88, 0.50), (0.26, 0.24, 0.22), rough=0.75), 'base'),
+        (cube((0, 0, 0.88), (0.74, 0.74, 0.08), TOWER_GOLD, metallic=0.8, rough=0.28), 'base'),
+        (cylinder((0, 0, 1.14), 0.07, 0.56, TOWER_GOLD, vertices=8, metallic=0.85, rough=0.22), 'turret_head'),
+        (cube((0, 0, 1.44), (0.92, 0.07, 0.07), TOWER_GOLD, metallic=0.85, rough=0.2), 'turret_head'),
+        (cylinder((-0.46, 0, 1.30), 0.18, 0.05, TOWER_GOLD, vertices=12, metallic=0.9, rough=0.18), 'turret_head'),
+        (cylinder((0.46, 0, 1.30), 0.18, 0.05, TOWER_GOLD, vertices=12, metallic=0.9, rough=0.18), 'turret_head'),
+        (cylinder((-0.46, 0, 1.40), 0.015, 0.25, (0.60, 0.55, 0.48), rough=0.5), 'turret_head'),
+        (cylinder((0.46, 0, 1.40), 0.015, 0.25, (0.60, 0.55, 0.48), rough=0.5), 'turret_head'),
+        (cylinder((0.46, 0, 1.36), 0.10, 0.05, (0.95, 0.78, 0.30), metallic=0.9, rough=0.2), 'turret_head'),
+        (cylinder((0.46, 0, 1.41), 0.08, 0.045, (0.95, 0.78, 0.30), metallic=0.9, rough=0.2), 'turret_head'),
+        (cylinder((0.46, 0, 1.455), 0.06, 0.04, (0.95, 0.78, 0.30), metallic=0.9, rough=0.2), 'turret_head'),
+        (sphere((-0.46, 0, 1.34), 0.09, TOWER_GOLD, scale=(1.0, 1.0, 0.45), metallic=0.9, rough=0.2, emission=TOWER_GOLD, strength=0.8), 'turret_head'),
+        (torus((0, 0, 0.98), 0.40, 0.02, TOWER_GOLD, rotation=(90, 0, 0), emission=TOWER_GOLD, strength=1.2), 'turret_head'),
+    ]
+    return parts, bones, 1.3, {
+        1: {'turret_head': {'rot': (0, 0, 0), 'loc': (0, 0, 0)}},
+        6: {'turret_head': {'rot': (0, 4, 0), 'loc': (0, 0, 0.05)}},
+        12: {'turret_head': {'rot': (0, -4, 0), 'loc': (0, 0, 0)}},
+        16: {'turret_head': {'rot': (0, 0, 0), 'loc': (0, 0, 0)}},
+    }
+
+
+TOWER_BUILDERS = {
+    'storm_lance': (tower_storm_lance, 'Storm Lance', (0, 0, 1.15)),
+    'pyre_altar': (tower_pyre_altar, 'Pyre Altar', (0, 0, 0.95)),
+    'twin_ballista': (tower_twin_ballista, 'Twin Ballista', (0, 0, 0.75)),
+    'tithe_altar': (tower_tithe_altar, 'Tithe Altar', (0, 0, 1.05)),
+}
+
+
+def build_tower(kind, out_root):
+    builder, label, focus = TOWER_BUILDERS[kind]
+    reset_scene()
+    parts, bones, idle_amp, fire = builder()
+    arm = build_armature(bones)
+    arm.name = f"{kind}_Armature"
+    mesh = join_parts(parts)
+    mesh.name = f"{kind}_Mesh"
+    modifier = mesh.modifiers.new("Armature", 'ARMATURE')
+    modifier.object = arm
+    mesh.parent = arm
+    idle = {
+        1: {'turret_head': {'rot': (0, 0, 0), 'loc': (0, 0, 0)}},
+        20: {'turret_head': {'rot': (idle_amp, 0, 0), 'loc': (0, 0, 0.015)}},
+        40: {'turret_head': {'rot': (0, 0, 0), 'loc': (0, 0, 0)}},
+    }
+    animate(arm, 'Idle', idle)
+    animate(arm, 'Fire', fire or {
+        1: {'turret_head': {'rot': (0, 0, 0), 'loc': (0, 0, 0)}},
+        4: {'turret_head': {'rot': (-36, 0, 0), 'loc': (0, -0.08, 0)}},
+        10: {'turret_head': {'rot': (6, 0, 0), 'loc': (0, 0.02, 0)}},
+        16: {'turret_head': {'rot': (0, 0, 0), 'loc': (0, 0, 0)}},
+    })
+
+    setup_render(512, 512, sky=(0.015, 0.017, 0.022), transparent=True)
+    if kind == 'twin_ballista':
+        add_camera((1.9, -3.9, 1.8), (0, 0, 0.78), lens=52)
+    elif kind == 'pyre_altar':
+        add_camera((2.4, -4.8, 2.2), (0, 0, 1.0), lens=52)
+    else:
+        add_camera((2.7, -5.4, 2.4), focus, lens=52)
+    add_light('AREA', (3.2, -3.4, 4.8), 620, (1.0, 0.86, 0.70), 4.0, focus)
+    add_light('AREA', (-3.6, -1.8, 2.6), 240, (0.55, 0.66, 1.0), 4.0, focus)
+    add_light('AREA', (0.4, 3.4, 3.6), 360, (1.0, 0.42, 0.28), 3.0, focus)
+
+    render_to(os.path.join(out_root, 'assets', 'blender', 'renders', f'tower_{kind}.png'))
+    export_glb(os.path.join(out_root, 'assets', 'blender', 'towers', f'{kind}.glb'), [arm, mesh])
+    return f"tower {kind} · {label}"
+
+
 # ── mode backdrops ─────────────────────────────────────────────────────────
 
 def backdrop_stage(width=960, height=540, sky=(0.02, 0.022, 0.03), camera=(0, -17, 8), target=(0, 0, 3.2), lens=38):
@@ -861,6 +1027,9 @@ def main():
     for kind in BOSS_BUILDERS:
         if not only or kind in only or "bosses" in only:
             jobs.append(("boss", kind))
+    for kind in TOWER_BUILDERS:
+        if not only or kind in only or "towers" in only:
+            jobs.append(("tower", kind))
     for kind in BACKDROP_BUILDERS:
         if not only or kind in only or "backdrops" in only:
             jobs.append(("backdrop", kind))
@@ -874,6 +1043,8 @@ def main():
         try:
             if job == "boss":
                 label = build_character(kind, root)
+            elif job == "tower":
+                label = build_tower(kind, root)
             else:
                 label = build_backdrop(kind, root)
             print(f"OK  {label}")

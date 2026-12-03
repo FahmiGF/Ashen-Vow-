@@ -256,12 +256,22 @@ test('Update XV remains documented after the Unwritten Wing expansion', () => {
   }
 });
 
-test('the latest update documents the Blender pipeline, online co-op and guard customization', () => {
-  const latest = LATEST_UPDATE;
+test('the 0.47.0 entry documents the Blender pipeline, online co-op and guard customization', () => {
+  const latest = UPDATE_LOG.find((entry) => entry.version === '0.47.0');
+  assert.ok(latest, 'the Blender pipeline release remains in the log');
   assert.equal(latest.version, '0.47.0');
-  assert.equal(latest.version, GAME_VERSION);
   const text = [latest.title, latest.summary, ...latest.highlights, ...(latest.fixes || [])].join(' ');
   for (const pattern of [/Blender/i, /31 model|31 GLB/i, /20 menara/i, /EEVEE/i, /6 bos kampanye|enam bos kampanye/i, /16 latar|enam belas latar/i, /layar dialog|dialog bos/i, /src\/boss_portrait\.js/, /Idle/, /Attack/, /prefers-reduced-motion/, /ashen-vow-bossportrait-v1/, /Pirate Tide/i, /Riftwar/i, /relay/i, /\/api\/coop/, /ping|keepalive/i, /late join/i, /host migration/i, /wajah/i, /tubuh/i, /rambut/i, /ashen-vow-character-v1/, /wavedefense\.js/]) {
+    assert.match(text, pattern);
+  }
+});
+
+test('the latest update documents the Iron Choir Wave Defense expansion', () => {
+  const latest = LATEST_UPDATE;
+  assert.equal(latest.version, '0.48.0');
+  assert.equal(latest.version, GAME_VERSION);
+  const text = [latest.title, latest.summary, ...latest.highlights, ...(latest.fixes || [])].join(' ');
+  for (const pattern of [/Iron Choir/i, /32 gelombang|32 waves/i, /24 menara/i, /39 musuh/i, /11 bos/i, /Tombak Badai|Storm Lance/i, /Altar Bara|Pyre Altar/i, /Balista Kembar|Twin Ballista/i, /Altar Persepuluhan|Tithe Altar/i, /ward/i, /magicResist|menolak 55% sihir/i, /revive|bangkit/i, /enrage/i, /burn|bakar/i, /tithe/i, /Blender 5\.3\.0/i, /TOWER_BUILDERS/, /Kronik Lingkar/i, /progress\.wavedefense/, /ashen-vow-progress-v1/]) {
     assert.match(text, pattern);
   }
 });

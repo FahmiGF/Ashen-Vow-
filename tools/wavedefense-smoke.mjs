@@ -128,17 +128,17 @@ async function main() {
     })()`);
     check('Wave Defense hub opens from the menu', hub.view, 'wavedefense');
     check('hub renders nine castle maps / stages', hub.maps, 9);
-    check('hub renders twenty tower cards', hub.towers, 20);
-    check('every tower card displays a bespoke SVG image icon', hub.towerIcons, 20);
+    check('hub renders twenty-four tower cards', hub.towers, 24);
+    check('every tower card displays a bespoke SVG image icon', hub.towerIcons, 24);
     check('hub renders five particle density presets (up to Overdrive 4x)', hub.particleChoices, 5);
     check('hub renders all three battle modes', hub.modes, 3);
     check('hub renders four difficulties', hub.difficulties, 4);
     check('hub renders seven summary cells', hub.statCells, 7);
     check('save carries wave-defense progress', hub.save, true);
-    check('tower summary counts all twenty types', hub.totalTowers, 20);
-    check('boss summary counts all nine bosses', hub.totalBosses, 9);
-    check('enemy summary counts all thirty-one types', hub.totalEnemies, 31);
-    check('the hub shows the six-chapter Spiral Chronicle', hub.story, 6);
+    check('tower summary counts all twenty-four types', hub.totalTowers, 24);
+    check('boss summary counts all eleven bosses', hub.totalBosses, 11);
+    check('enemy summary counts all thirty-nine types', hub.totalEnemies, 39);
+    check('the hub shows the eight-chapter Spiral Chronicle', hub.story, 8);
     check('the hub exposes the spiral trailer button', hub.trailerButton, true);
     check('the chronicle decorates the hub', hub.firstChapter, 'Lingkar Pertama');
 
@@ -158,7 +158,7 @@ async function main() {
       };
     })()`);
     check('selecting new stage + Overdrive 4x particles enters battle', picked.view === 'wavedefenseBattle' && picked.snap.mapId === 'rift_chasm', true);
-    check('battle palette renders all 20 SVG tower icons', picked.paletteIcons, 20);
+    check('battle palette renders all 24 SVG tower icons', picked.paletteIcons, 24);
     check('battle inspector shows tower SVG icon', picked.selIcon, true);
     check('Overdrive particle setting boosts Wave Defense particleScale to 4x', picked.snap.particleScale, 4);
     check('Overdrive particle setting emits live battlefield particles', picked.snap.particleCount > 0, true);
@@ -205,9 +205,9 @@ async function main() {
     check('wave-defense simulation reports active', battle.active, true);
     check('match starts in preparation', battle.phase, 'prep');
     check('match starts with spendable gold', battle.gold > 0, true);
-    check('match exposes twenty-four waves', battle.waves, 24);
+    check('match exposes thirty-two waves', battle.waves, 32);
     check('castle map exposes build sites', battle.slots >= 20, true);
-    check('battle palette renders all towers', battle.palette, 20);
+    check('battle palette renders all towers', battle.palette, 24);
     check('canvas draws the battlefield', battle.rendered > 0, true);
     check('battlefield is visible', battle.canvasVisible, true);
 
@@ -325,7 +325,7 @@ async function main() {
     check('leaving the result returns to the hub', left.view, 'wavedefense');
     check('battle simulation stops on leave', left.active, false);
     check('result clears on leave', left.result, null);
-    check('tower roster still renders after leave', left.cards, 20);
+    check('tower roster still renders after leave', left.cards, 24);
 
     await send('Page.reload');
     await sleep(350);
@@ -345,7 +345,7 @@ async function main() {
     check('wave-defense wins survive reload', persisted.wins, 1);
     check('wave-defense losses survive reload', persisted.losses, 1);
     check('map record survives reload', persisted.mapRuns, 2);
-    check('tower roster survives reload', persisted.cards, 20);
+    check('tower roster survives reload', persisted.cards, 24);
 
     // Endless: no wave cap, defeats record in their own ledger.
     const endless = await evaluate(`(() => {

@@ -1,7 +1,7 @@
-// Ashen Vow v0.47.0 — Blender 5.3.0 asset manifest & runtime image cache.
-// 31 GLB models + 46 EEVEE renders live under assets/blender/. The models are
+// Ashen Vow v0.48.0 — Blender 5.3.0 asset manifest & runtime image cache.
+// 35 GLB models + 50 EEVEE renders live under assets/blender/. The models are
 // authored by tools/blender-gen.py (headless bpy): 4 story characters, 6
-// campaign bosses, 20 Wave Defense towers and the campaign citadel kit.
+// campaign bosses, 24 Wave Defense towers and the campaign citadel kit.
 // Backdrops cover the campaign zones and the other playable modes.
 
 export const BLENDER_CHARACTER_ASSETS = [
@@ -27,6 +27,7 @@ export const BLENDER_TOWER_IDS = [
   'trebuchet', 'flame_keep', 'poison_grove', 'tesla_coil', 'sniper_nest',
   'holy_chapel', 'rift_obelisk', 'vow_banner', 'spirit_lantern', 'echo_monolith',
   'grave_bell', 'ash_forge', 'watcher_eye', 'spiral_anchor', 'hourglass',
+  'storm_lance', 'pyre_altar', 'twin_ballista', 'tithe_altar',
 ];
 
 export const BLENDER_TOWER_ASSETS = BLENDER_TOWER_IDS.map((id) => ({

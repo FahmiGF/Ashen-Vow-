@@ -1,6 +1,15 @@
-# Ashen Vow — v0.47.0
+# Ashen Vow - v0.48.0
 
-## v0.47.0 — Update XXXVII: Blender 3D Pipeline, Online Co-op Rooms & Guard Face/Body Customization
+## v0.48.0 - Update XXXVIII: The Iron Choir (Wave Defense Waves 25-32, 24 Towers, 39 Enemies)
+
+**Wave Defense** doubles down on the last rampart: the campaign now runs **32 waves** with **eight boss waves**, **24 towers** and **39 enemy entries (28 normal + 11 bosses)**. Four new towers each carry their own mechanic - **Storm Lance** pierces three bodies with magic damage, **Pyre Altar** burns everything inside a 136-radius field for 16 DPS, **Twin Ballista** fires at two targets at once, and **Tithe Altar** marks enemies to pay 25% more gold for six seconds. Eight new bodies answer them: **Ward Sentinel** (110-point damage shell), **Null Priest** (55% magic resistance plus a heal aura), **Revenant Knight** (one second wind at 45% HP), **Frenzy Hound** (+55% speed below 40% HP), **Choir Acolyte** (+28% haste aura), **Bone Archon** (+16% armour and regen aura), and the two new bosses **Choir Regent** (24,000 HP, summons acolytes) and **The Iron Choir** (26,000 HP, resists magic, summons revenants, revives once). Every mechanic is deterministic and Node-tested.
+
+- **Blender 5.3.0**: `tools/blender-gen.py` gains `TOWER_BUILDERS` for all four new towers - two-bone armatures, Idle/Fire clips, 512px EEVEE renders and GLB exports - so `src/blender_assets.js` declares **24 tower models**. `npm run assets:blender -- <id>` now filters jobs, and `npm run smoke:blender` verifies every declared file (89 checks).
+- **Spiral Chronicle 2.0**: eight tiers instead of six, closing with *Koor yang Menjawab* and *Besi yang Berdoa*; the hub reads tower, enemy and boss totals from the data tables instead of hard-coded copy.
+- **Balance**: The Iron Choir was tuned to 26,000 HP / speed 11 so a fully upgraded board can kill it inside the path; the wave-32 victory test now records a real boss kill.
+- **Save-compatible**: no new key. Records stay in `progress.wavedefense` (`classic`, `endless`, `infinitower`).
+
+## v0.47.0 - Update XXXVII: Blender 3D Pipeline, Online Co-op Rooms & Guard Face/Body Customization
 
 **Blender 5.3.0** now produces the runtime 3D kit: **31 rigged/animated GLBs** (10 heroes & bosses, 20 Wave Defense towers) plus **46 EEVEE renders** and **16 diorama backdrops**, declared in `src/blender_assets.js` and drawn by the Canvas renderer. The six original campaign bosses — Warden, Wyrm, Choir, Oathbreaker, Sporebound and Root — get 7-joint rigs with Idle/Walk/Attack clips; the dialogue panel now plays those clips through a small WebGL2 skinned renderer (`src/boss_portrait.js`), looping Idle and firing a one-shot Attack on every new line, with the EEVEE render as fallback. Under `prefers-reduced-motion` the portrait freezes to one static frame, and a `3D: AUTO/OFF/ON` button in the dialogue disables the animation entirely (persisted per browser), while cinder, frostglass, cistern, Faewood, Hearthfall, Pirate Tide, Wave Defense, Riftwar, Veil, Eclipse and Astral each get their own backdrop. Every asset rebuilds with `npm run assets:blender` (`tools/blender-gen.py`, headless bpy). Alongside it, co-op and the character creator were finished:
 

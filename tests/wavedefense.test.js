@@ -53,24 +53,24 @@ import {
 import { SPIRAL_INTRO_CUTSCENE, SPIRAL_BOSS_CUTSCENE, cutsceneFor, cutsceneBeatAt, drawCutscene } from '../src/cutscene.js';
 import { TRACKS } from '../src/music.js';
 
-test('wave defense ships 9 maps, 20 towers, 31 enemies, 9 bosses, 4 difficulties and 24 waves', () => {
+test('wave defense ships 9 maps, 24 towers, 39 enemies, 11 bosses, 4 difficulties and 32 waves', () => {
   assert.equal(WAVE_DEFENSE_MAPS.length, 9);
   for (const map of WAVE_DEFENSE_MAPS) {
     assert.ok(map.slots.length >= 20, `${map.id} needs plenty of build sites`);
     assert.ok(map.path.length >= 8);
     assert.ok(map.pathLength > 1000);
   }
-  assert.equal(WAVE_DEFENSE_TOWERS.length, 20);
-  assert.equal(WAVE_DEFENSE_ENEMY_TYPES.length, 31);
-  assert.equal(WAVE_DEFENSE_BOSSES.length, 9);
+  assert.equal(WAVE_DEFENSE_TOWERS.length, 24);
+  assert.equal(WAVE_DEFENSE_ENEMY_TYPES.length, 39);
+  assert.equal(WAVE_DEFENSE_BOSSES.length, 11);
   assert.equal(WAVE_DEFENSE_DIFFICULTIES.length, 4);
   assert.equal(WAVE_DEFENSE_WAVES.length, WAVE_DEFENSE_TOTAL_WAVES);
-  assert.equal(WAVE_DEFENSE_TOTAL_WAVES, 24);
+  assert.equal(WAVE_DEFENSE_TOTAL_WAVES, 32);
   for (const name of ['Ballista', 'Catapult', 'Trebuchet', 'Mage Tower', 'Cannon Tower']) {
     assert.ok(WAVE_DEFENSE_TOWERS.some((tower) => tower.name === name), name);
   }
   assert.equal(WAVE_DEFENSE_WAVES.filter((wave) => wave.groups.some(([type]) => WAVE_DEFENSE_TOWER_BY_ID[type])).length, 0);
-  assert.equal(WAVE_DEFENSE_WAVES.filter((wave) => wave.groups.some(([type]) => WAVE_DEFENSE_ENEMY_TYPES.find((enemy) => enemy.id === type)?.boss)).length, 6);
+  assert.equal(WAVE_DEFENSE_WAVES.filter((wave) => wave.groups.some(([type]) => WAVE_DEFENSE_ENEMY_TYPES.find((enemy) => enemy.id === type)?.boss)).length, 8);
 });
 
 test('a match starts in prep with a real castle, gold, slots and deterministic state', () => {
@@ -167,7 +167,7 @@ test('losing the castle ends the match, and speed is clamped', () => {
 test('all tower upgrades and the final wave can produce victory', () => {
   const m = createWaveDefense({ mapId: 'frostgate', difficulty: 'squire', seed: 11 });
   m.gold = 999999;
-  m.wave = 23;
+  m.wave = 31;
   m.phase = 'prep';
   m.prepTimer = 0;
   for (const slot of m.slots) {
@@ -183,7 +183,7 @@ test('all tower upgrades and the final wave can produce victory', () => {
   }
   assert.equal(m.phase, 'ended');
   assert.equal(m.result, 'victory');
-  assert.equal(m.wave, 24);
+  assert.equal(m.wave, 32);
   assert.equal(m.stats.bossesDown, 1);
   assert.ok(m.score > 0);
 });
@@ -237,14 +237,14 @@ test('match records, summaries and snapshots expose the real battlefield', () =>
   const summary = waveDefenseSummary(saved.progress);
   assert.equal(summary.winRate, 100);
   assert.equal(summary.mapsPlayed, 1);
-  assert.equal(summary.towers, 20);
+  assert.equal(summary.towers, 24);
   const snap = waveDefenseSnapshot(m);
   assert.equal(snap.mapName, 'ASHEN KEEP');
   assert.equal(snap.towers.length, 1);
   assert.equal(snap.selectedTower.name, 'Mage Tower');
   assert.equal(snap.selectedTower.level, 2);
   assert.equal(snap.castle.maxHp, 120);
-  assert.equal(snap.totalWaves, 24);
+  assert.equal(snap.totalWaves, 32);
 });
 
 test('banner auras buff nearby towers and drop when the banner is sold', () => {
@@ -290,7 +290,7 @@ test('lantern marks and herald armour flow through the damage pipeline', () => {
   assert.equal(ghoul.armorBonus, 0, 'the aura dies with the herald');
 });
 
-test('endless mode keeps sending procedural waves past wave 24 and records its own best', () => {
+test('endless mode keeps sending procedural waves past wave 32 and records its own best', () => {
   const m = createWaveDefense({ mapId: 'sunken_causeway', endless: true, seed: 404 });
   assert.equal(m.endless, true);
   assert.equal(m.totalWaves, WAVE_DEFENSE_ENDLESS_WAVES);
@@ -300,15 +300,15 @@ test('endless mode keeps sending procedural waves past wave 24 and records its o
     waveDefenseSelect(m, slot.index);
     waveDefenseUpgrade(m);
   }
-  m.wave = 24;
+  m.wave = 32;
   m.phase = 'prep';
   m.prepTimer = 0;
   assert.ok(waveDefenseNextWave(m));
-  assert.equal(m.wave, 25, 'endless continues past the campaign');
+  assert.equal(m.wave, 33, 'endless continues past the campaign');
   assert.ok(m.spawnQueue.length > 10, 'the procedural wave has a real roster');
   assert.ok(m.spawnQueue.some((entry) => entry.type && WAVE_DEFENSE_ENEMY_TYPES.some((enemy) => enemy.id === entry.type)));
   for (let i = 0; i < 60 * 240 && m.phase !== 'ended'; i += 1) updateWaveDefense(m, 1 / 60);
-  assert.ok(m.wave >= 25, 'waves keep coming');
+  assert.ok(m.wave >= 33, 'waves keep coming');
   assert.ok(m.stats.kills > 20);
 
   const saved = recordWaveDefense(defaultWaveDefenseProgress(), m);
@@ -358,6 +358,105 @@ test('eternal spiral, the new towers and the new bodies carry real mechanics', (
   m.enemies = [chorister, ghoul];
   waveDefenseRefreshArmor(m);
   assert.equal(ghoul.hasteBonus, 0.22);
+});
+
+test('the 0.5.0 reinforcements carry ward, magic resistance, revive, rage, burn and tithe', () => {
+  // Four new tower roles: piercing magic lane, burn field, twin bolts and tithe.
+  assert.ok(WAVE_DEFENSE_TOWER_BY_ID.storm_lance.pierce >= 3, 'the storm lance pierces');
+  assert.ok(WAVE_DEFENSE_TOWER_BY_ID.pyre_altar.field?.dps > 0, 'the pyre altar burns');
+  assert.ok(WAVE_DEFENSE_TOWER_BY_ID.twin_ballista.multiShot >= 2, 'the twin ballista fires twice');
+  assert.ok(WAVE_DEFENSE_TOWER_BY_ID.tithe_altar.tithe > 0, 'the tithe altar taxes bounty');
+
+  const body = (overrides = {}) => ({
+    id: 1, type: 'ash_runner', name: 'Ash Runner', x: 100, y: 100,
+    radius: 10, hp: 90, maxHp: 90, speed: 30, bounty: 10, damage: 2, armor: 0,
+    ward: 0, magicResist: 0, armorBonus: 0, armorExtra: 0, hasteBonus: 0,
+    slowTimer: 0, slowFactor: 1, slowImmune: false, poisonTimer: 0, poisonDps: 0,
+    markTimer: 0, stunTimer: 0, shred: 0, shredTimer: 0, regen: 0, regenTimer: 2,
+    healAura: 0, healTimer: 1, pathIndex: 1, traveled: 0, dead: false, leaked: false,
+    angle: 0, revived: false, enrage: 0, burnDps: 0, fieldSlow: 0, tithe: 0,
+    titheTimer: 0, boss: false, ...overrides,
+  });
+  const fresh = () => {
+    const m = createWaveDefense({ seed: 21 });
+    m.phase = 'wave';
+    m.spawnQueue = [];
+    m.spawnCursor = 0;
+    m.towers = [];
+    m.enemies = [];
+    return m;
+  };
+
+  // Ward soaks damage before HP and then breaks.
+  const m = fresh();
+  const warded = body({ type: 'ward_sentinel', ward: 100 });
+  m.enemies = [warded];
+  waveDefenseDamageEnemy(m, warded, 60);
+  assert.equal(warded.ward, 40, 'the ward eats the hit');
+  assert.equal(warded.hp, 90, 'no HP is lost while the ward holds');
+  waveDefenseDamageEnemy(m, warded, 60);
+  assert.equal(warded.ward, 0);
+  assert.equal(warded.hp, 70, 'the overflow reaches HP');
+
+  // Magic resistance dampens spells only.
+  assert.ok(Math.abs(waveDefenseIncomingDamage(100, { armor: 0, magicResist: 0.55 }) - 100) < 1e-6);
+  assert.ok(Math.abs(waveDefenseIncomingDamage(100, { armor: 0, magicResist: 0.55 }, { magic: true }) - 45) < 1e-6);
+
+  // A revenant gets exactly one second wind; the second kill counts and pays once.
+  const revenant = body({ type: 'revenant_knight', hp: 20, maxHp: 200 });
+  const reviveMatch = fresh();
+  reviveMatch.enemies = [revenant];
+  const goldBefore = reviveMatch.gold;
+  waveDefenseDamageEnemy(reviveMatch, revenant, 999);
+  assert.equal(revenant.dead, false, 'the knight rises once');
+  assert.equal(revenant.revived, true);
+  assert.equal(revenant.hp, Math.round(200 * 0.45));
+  assert.equal(reviveMatch.gold, goldBefore, 'no bounty on the false death');
+  waveDefenseDamageEnemy(reviveMatch, revenant, 999);
+  assert.equal(revenant.dead, true, 'the second death is final');
+  assert.ok(reviveMatch.gold > goldBefore, 'the bounty is paid once');
+
+  // Tithe raises the bounty of a taxed body.
+  const taxed = body({ hp: 5, tithe: 0.25, titheTimer: 6 });
+  const titheMatch = fresh();
+  titheMatch.enemies = [taxed];
+  const beforeTithe = titheMatch.gold;
+  waveDefenseDamageEnemy(titheMatch, taxed, 999);
+  assert.equal(taxed.dead, true);
+  assert.equal(titheMatch.gold - beforeTithe, Math.round(10 * 1.25), 'the tithe adds a quarter to the bounty');
+
+  // Rage quickens a wounded frenzy hound.
+  const rageMatch = fresh();
+  const spawn = rageMatch.map.path[0];
+  const rage = body({ type: 'frenzy_hound', hp: 100, maxHp: 100, enrage: 0.55, x: spawn.x, y: spawn.y });
+  rageMatch.enemies = [rage];
+  const origin = { x: rage.x, y: rage.y };
+  updateWaveDefense(rageMatch, 1 / 60);
+  const calmStep = Math.hypot(rage.x - origin.x, rage.y - origin.y);
+  assert.ok(calmStep > 0, 'the hound advances on the road');
+  rage.hp = 20;
+  rage.x = origin.x;
+  rage.y = origin.y;
+  updateWaveDefense(rageMatch, 1 / 60);
+  const rageStep = Math.hypot(rage.x - origin.x, rage.y - origin.y);
+  assert.ok(rageStep > calmStep * 1.3, 'a frenzy hound speeds up when wounded');
+
+  // A pyre altar projects a real burn field that ticks damage.
+  const burnMatch = fresh();
+  const burnSpot = burnMatch.map.path[0];
+  const pyre = { index: 0, towerId: 'pyre_altar', level: 2, x: burnSpot.x, y: burnSpot.y, cool: 0, shots: 0, disabled: 0, buffDamage: 0, buffRate: 0 };
+  const victim = body({ x: burnSpot.x, y: burnSpot.y, hp: 400, maxHp: 400 });
+  burnMatch.towers = [pyre];
+  burnMatch.enemies = [victim];
+  waveDefenseRefreshFields(burnMatch);
+  assert.equal(victim.burnDps, WAVE_DEFENSE_TOWER_BY_ID.pyre_altar.field.dps * 2);
+  const burnHp = victim.hp;
+  updateWaveDefense(burnMatch, 1);
+  assert.ok(victim.hp < burnHp, 'the burn field ticks HP');
+
+  // Twenty-four tower roles and eight boss waves back the longer campaign.
+  assert.equal(WAVE_DEFENSE_TOWERS.length, 24);
+  assert.equal(WAVE_DEFENSE_WAVES.filter((wave) => wave.groups.some(([type]) => WAVE_DEFENSE_ENEMY_TYPES.find((enemy) => enemy.id === type)?.boss)).length, 8);
 });
 
 test('stunned enemies hold position and tower breakers silence the nearest tower', () => {
@@ -490,8 +589,8 @@ test('the Spiral Choir update adds rigged bodies, two towers and the Eternal dif
     assert.ok(waveDefenseRigFor(enemy.id), `${enemy.id} needs a rig`);
   }
 
-  // Six chronicle chapters, clamped for any tier the spiral reaches.
-  assert.equal(SPIRAL_STORY.length, 6);
+  // Eight chronicle chapters, clamped for any tier the spiral reaches.
+  assert.equal(SPIRAL_STORY.length, 8);
   assert.equal(spiralStoryForTier(1).tier, 1);
   assert.equal(spiralStoryForTier(4).title, SPIRAL_STORY[3].title);
   assert.equal(spiralStoryForTier(999), SPIRAL_STORY[SPIRAL_STORY.length - 1]);

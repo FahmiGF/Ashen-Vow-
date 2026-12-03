@@ -4,10 +4,10 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#0b0807" />
-    <title>Ashen Vow — v0.47.0</title>
+    <title>Ashen Vow — v0.48.0</title>
     <meta
       name="description"
-      content="Ashen Vow adalah metroidvania medieval 2D dengan combat pedang real-time, 951 ruang, 151 boss, model 3D rigged & animasi Blender 5.3.0 (20 menara Wave Defense, 10 tokoh & bos, 6 bos kampanye, 16 latar diorama kampanye & mode), Arc V The Ashfall Accord, Sovereign Store (Paid Classes & High-Quality Consumables), The Unwritten Expanse, Arc IV The Rift, Infinite Frontiers 101–200, Overdrive 201–300, Peta Sumpah, dan Peta Kisah."
+      content="Ashen Vow adalah metroidvania medieval 2D dengan combat pedang real-time, 951 ruang, 151 boss, model 3D rigged & animasi Blender 5.3.0 (24 menara Wave Defense, 10 tokoh & bos, 6 bos kampanye, 16 latar diorama kampanye & mode), Arc V The Ashfall Accord, Sovereign Store (Paid Classes & High-Quality Consumables), The Unwritten Expanse, Arc IV The Rift, Infinite Frontiers 101–200, Overdrive 201–300, Peta Sumpah, dan Peta Kisah."
     />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -347,7 +347,7 @@
         <section id="title-screen" class="screen title-screen">
           <button id="btn-settings-top" class="title-settings-corner" type="button" title="Settings" aria-label="Settings">⚙ <span>SETTINGS</span></button>
           <div class="screen-inner title-inner">
-            <p class="eyebrow">SEBUAH SUMPAH DI ANTARA ABU · v0.47.0</p>
+            <p class="eyebrow">SEBUAH SUMPAH DI ANTARA ABU · v0.48.0</p>
             <h1 class="game-title">ASHEN<span>VOW</span></h1>
             <div class="title-rule"><i></i><b>✦</b><i></i></div>
             <p class="lede">
@@ -458,7 +458,7 @@
               </button>
               <button id="btn-wd-menu" class="btn btn-ghost menu-btn wd-menu-btn" type="button">
                 <span>WAVE DEFENSE — THE LAST RAMPART</span>
-                <em>3 benteng · 24 gelombang · 12 menara · 6 bos</em>
+                <em>9 benteng · 32 gelombang · 24 menara · 11 bos</em>
               </button>
               <button id="btn-pirate-menu" class="btn btn-ghost menu-btn pirate-menu-btn" type="button">
                 <span>PIRATE TIDE — OPEN SEA</span>
@@ -518,7 +518,7 @@
               </button>
               <button id="btn-updates" class="btn btn-ghost menu-btn" type="button">
                 <span>CATATAN UPDATE</span>
-                <em>Riwayat rilis · v0.47.0 · Blender 3D Rigs &amp; Backdrops</em>
+                <em>Riwayat rilis · v0.48.0 · Wave Defense: The Iron Choir</em>
               </button>
             </nav>
 
@@ -641,7 +641,7 @@
             </div>
 
             <div id="credits-times" class="credits-times"></div>
-            <p class="credit-version">ASHEN VOW · v0.47.0 · 18 + 4 PAID KELAS · 151 BOS · 951 RUANG · BLENDER 3D · CO-OP ONLINE</p>
+            <p class="credit-version">ASHEN VOW · v0.48.0 · 18 + 4 PAID KELAS · 151 BOS · 951 RUANG · BLENDER 3D · CO-OP ONLINE</p>
             <div class="screen-links">
               <button id="btn-credits-back" class="link-btn" type="button">← KEMBALI KE MENU</button>
             </div>
@@ -1021,16 +1021,16 @@
         <!-- ══ WAVE DEFENSE: THE LAST RAMPART ══ -->
         <section id="wd-screen" class="screen hidden">
           <div class="screen-inner wd-inner">
-            <p class="eyebrow">WAVE DEFENSE · 5 BENTENG · 20 MENARA · 31 MUSUH · 9 BOS · 4 KESULITAN · INFINITOWER</p>
+            <p class="eyebrow">WAVE DEFENSE · 9 BENTENG · 24 MENARA · 39 MUSUH · 11 BOS · 4 KESULITAN · INFINITOWER</p>
             <h2 class="screen-title wd-title">THE LAST RAMPART</h2>
             <p class="screen-sub">
               Musuh datang dari gerbang utara. Bangun Ballista, Catapult, Monolit Gema, Tempa Abu,
-              Jangkar Lingkar, Jam Pasir Ketiga dan lima belas menara lain di sepanjang jalan, lalu pertahankan mahkota terakhir —
+              Jangkar Lingkar, Jam Pasir Ketiga dan delapan belas menara lain di sepanjang jalan, lalu pertahankan mahkota terakhir —
               atau masuk ke <b>INFINITOWER</b>, lingkar tanpa kemenangan di mana setiap sepuluh gelombang naik tingkat
               dan koor di bawah lantai mulai menghitung namamu.
             </p>
             <div id="wd-summary" class="wd-summary"></div>
-            <div class="wd-section-head"><h3>KRONIK LINGKAR</h3><span>ENAM TINGKAT · TANPA KEMENANGAN</span></div>
+            <div class="wd-section-head"><h3>KRONIK LINGKAR</h3><span>DELAPAN TINGKAT · TANPA KEMENANGAN</span></div>
             <div id="wd-story" class="wd-story"></div>
             <div class="wd-section-head"><h3>PILIH BENTENG &amp; STAGE</h3><span id="wd-map-count">9 MEDAN</span></div>
             <div id="wd-maps" class="wd-maps"></div>
@@ -1040,7 +1040,7 @@
             <div id="wd-difficulties" class="wd-choice-row"></div>
             <div class="wd-section-head"><h3>KEPADATAN PARTIKEL</h3><span id="wd-particle-label">STANDAR (1×)</span></div>
             <div id="wd-particles" class="wd-choice-row"></div>
-            <div class="wd-section-head"><h3>MENARA PERTAHANAN</h3><span id="wd-tower-count">20 JENIS</span></div>
+            <div class="wd-section-head"><h3>MENARA PERTAHANAN</h3><span id="wd-tower-count">24 JENIS</span></div>
             <div id="wd-towers" class="wd-tower-grid"></div>
             <div class="wd-start-row">
               <button id="btn-wd-start" class="btn btn-primary" type="button">
@@ -2414,7 +2414,7 @@
       </div>
 
       <footer class="footer">
-          <span>ASHEN VOW · v0.47.0</span>
+          <span>ASHEN VOW · v0.48.0</span>
         <span class="dot">✦</span>
         <span>Metroidvania medieval 2D · 14 ruang · 6 boss · dibuat dengan Canvas</span>
       </footer>

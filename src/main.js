@@ -9058,7 +9058,7 @@ function buildWaveDefenseScreen() {
     const best = summary.endlessBest || {};
     const tower = summary.infinitowerBest || {};
     modes.innerHTML = `
-      <button class="${!wdEndless && !wdInfinitower ? 'active' : ''}" type="button" data-wd-mode="classic">KAMPANYE · 24 GELOMBANG<em>Rekor gel ${summary.bestWave}/${WAVE_DEFENSE_TOTAL_WAVES} · skor ${summary.bestScore}</em></button>
+      <button class="${!wdEndless && !wdInfinitower ? 'active' : ''}" type="button" data-wd-mode="classic">KAMPANYE · ${WAVE_DEFENSE_TOTAL_WAVES} GELOMBANG<em>Rekor gel ${summary.bestWave}/${WAVE_DEFENSE_TOTAL_WAVES} · skor ${summary.bestScore}</em></button>
       <button class="${wdEndless && !wdInfinitower ? 'active' : ''}" type="button" data-wd-mode="endless">TANPA AKHIR<em>Rekor gel ${best.bestWave || 0} · ${best.bestKills || 0} kill · skor ${best.bestScore || 0}</em></button>
       <button class="${wdInfinitower ? 'active' : ''}" type="button" data-wd-mode="infinitower">INFINITOWER · LINGKAR ABADI<em>Tingkat ${tower.bestTier || 0} · gel ${tower.bestWave || 0} · ${tower.bestKills || 0} kill</em></button>`;
   }

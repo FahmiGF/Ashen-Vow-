@@ -1,9 +1,9 @@
 {
   "name": "ashen-vow",
-  "version": "0.47.0",
+  "version": "0.48.0",
   "private": true,
   "type": "module",
-  "description": "Ashen Vow v0.47.0 - Update XXXVII: Blender 5.3.0 3D Production Pipeline (10 Rigged/Animated Character & Boss GLBs, 20 Rigged/Animated Wave Defense Towers + EEVEE Renders, 16 Campaign/Arc/Mode 3D Diorama Backdrops)",
+  "description": "Ashen Vow v0.48.0 - Update XXXVIII: Wave Defense The Iron Choir (32 Campaign Waves, 24 Towers, 39 Enemies, 11 Bosses, 4 New Blender Tower GLBs + EEVEE Renders)",
   "scripts": {
     "start": "node server.js",
     "host": "node server.js --host",

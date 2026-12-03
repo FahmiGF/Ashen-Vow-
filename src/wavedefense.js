@@ -3,8 +3,8 @@
 // The browser shell owns rendering and persistence.
 import { blenderTowerRender, blenderBackdropForMode, loadBlenderImage } from './blender_assets.js';
 
-export const WAVE_DEFENSE_VERSION = '0.4.0';
-export const WAVE_DEFENSE_TOTAL_WAVES = 24;
+export const WAVE_DEFENSE_VERSION = '0.5.0';
+export const WAVE_DEFENSE_TOTAL_WAVES = 32;
 export const WAVE_DEFENSE_ENDLESS_WAVES = 999;
 export const WAVE_DEFENSE_INFINITOWER_TIER_WAVES = 10;
 export const WAVE_DEFENSE_WORLD_W = 960;
@@ -67,10 +67,18 @@ export const WAVE_DEFENSE_ENEMY_TYPES = [
   { id: 'plague_matriarch', name: 'Plague Matriarch', glyph: '✹', hp: 4400, speed: 18, bounty: 115, damage: 21, armor: 0.12, radius: 26, color: '#8ccf66', boss: true, desc: 'BOS · Induk wabah yang memanggil kultus dari tanah.' },
   { id: 'iron_warden', name: 'Iron Warden', glyph: '⛨', hp: 6500, speed: 16, bounty: 150, damage: 26, armor: 0.38, radius: 27, color: '#aab7c8', boss: true, desc: 'BOS · Penjaga baja dengan perisai yang hampir tak tertembus.' },
   { id: 'frost_titan', name: 'Frost Titan', glyph: '✵', hp: 8800, speed: 15, bounty: 190, damage: 30, armor: 0.25, radius: 29, color: '#a6e6ff', boss: true, desc: 'BOS · Gunung es berjalan yang membekukan menara di sekitarnya.' },
-  { id: 'ashen_sovereign', name: 'Ashen Sovereign', glyph: '♚', hp: 12500, speed: 14, bounty: 280, damage: 42, armor: 0.3, radius: 32, color: '#ffd166', boss: true, desc: 'BOS AKHIR · Raja abu yang datang untuk memadamkan sumpah terakhir.' },
+  { id: 'ashen_sovereign', name: 'Ashen Sovereign', glyph: '♚', hp: 12500, speed: 14, bounty: 280, damage: 42, armor: 0.3, radius: 32, color: '#ffd166', boss: true, desc: 'BOS · Raja abu yang datang untuk memadamkan sumpah terakhir.' },
   { id: 'spiral_tyrant', name: 'Spiral Tyrant', glyph: '♜', hp: 15800, speed: 16, bounty: 320, damage: 46, armor: 0.32, radius: 30, color: '#c9a9ff', boss: true, hasteAura: 0.18, desc: 'BOS INFINITOWER · Tiran lingkar abadi yang mempercepat seluruh pasukannya.' },
   { id: 'lantern_devourer', name: 'Lantern Devourer', glyph: '☄', hp: 21000, speed: 17, bounty: 380, damage: 52, armor: 0.26, radius: 31, color: '#ffcf7a', boss: true, slowImmune: true, regen: 55, desc: 'BOS INFINITOWER · Pelahap lentera yang pulih 55 HP tiap dua detik dan menolak perlambatan.' },
   { id: 'spiral_choir', name: 'Spiral Choir', glyph: '❈', hp: 18500, speed: 15, bounty: 350, damage: 48, armor: 0.22, radius: 31, color: '#c8d4ff', boss: true, summon: { type: 'mirror_thrall', count: 2, cooldown: 7 }, desc: 'BOS INFINITOWER · Koor lingkar yang memanggil dua Mirror Thrall setiap tujuh detik dan menyanyikan gelombang yang sudah mati.' },
+  { id: 'ward_sentinel', name: 'Ward Sentinel', glyph: '⛨', hp: 240, speed: 33, bounty: 12, damage: 4, armor: 0.18, radius: 12, color: '#b9c8d6', ward: 110, unlockTier: 1, desc: 'Cangkang sumpah menyerap 110 damage sebelum tubuhnya benar-benar tersentuh.' },
+  { id: 'null_priest', name: 'Null Priest', glyph: '⊘', hp: 168, speed: 30, bounty: 12, damage: 3, armor: 0.05, radius: 10, color: '#8fa4d8', magicResist: 0.55, healAura: 12, unlockTier: 2, desc: 'Menolak 55% damage sihir dan merawat gerombolan di sekitarnya; menara fisik lebih diandalkan.' },
+  { id: 'revenant_knight', name: 'Revenant Knight', glyph: '♜', hp: 330, speed: 38, bounty: 16, damage: 5, armor: 0.26, radius: 12, color: '#c9b7a0', revive: { hp: 0.45 }, unlockTier: 2, desc: 'Bangkit sekali dengan 45% HP setelah tubuhnya jatuh; butuh tembakan penutup kedua.' },
+  { id: 'frenzy_hound', name: 'Frenzy Hound', glyph: '◆', hp: 150, speed: 56, bounty: 9, damage: 3, armor: 0.04, radius: 10, color: '#e88a5a', enrage: 0.55, unlockTier: 3, desc: 'Makin cepat saat sekarat: kecepatannya naik 55% di bawah 40% HP.' },
+  { id: 'choir_acolyte', name: 'Choir Acolyte', glyph: '♪', hp: 160, speed: 42, bounty: 12, damage: 3, armor: 0.06, radius: 10, color: '#b8a8e8', hasteAura: 0.28, unlockTier: 3, desc: 'Nyanyian cepat memberi +28% kecepatan kepada musuh di sekitarnya.' },
+  { id: 'bone_archon', name: 'Bone Archon', glyph: '♝', hp: 560, speed: 26, bounty: 20, damage: 6, armor: 0.2, radius: 14, color: '#d9cfa6', armorAura: 0.16, healAura: 8, unlockTier: 4, desc: 'Uskup tulang: memberi +16% armor dan memulihkan pasukan di dekatnya.' },
+  { id: 'choir_regent', name: 'Choir Regent', glyph: '❈', hp: 24000, speed: 16, bounty: 340, damage: 46, armor: 0.22, radius: 30, color: '#b0c4ff', boss: true, summon: { type: 'choir_acolyte', count: 3, cooldown: 6 }, hasteAura: 0.2, desc: 'BOS · Bupati koor yang memanggil tiga akolit setiap enam detik dan mempercepat seluruh barisan.' },
+  { id: 'iron_choir', name: 'The Iron Choir', glyph: '✥', hp: 26000, speed: 11, bounty: 420, damage: 56, armor: 0.34, radius: 33, color: '#e8d39a', boss: true, magicResist: 0.35, summon: { type: 'revenant_knight', count: 2, cooldown: 8 }, revive: { hp: 0.35 }, desc: 'BOS AKHIR · Koor besi yang menolak sihir, memanggil ksatria bangkit, dan bangkit sekali sebelum padam.' },
 ];
 
 export const WAVE_DEFENSE_ENEMY_BY_ID = Object.fromEntries(WAVE_DEFENSE_ENEMY_TYPES.map((enemy) => [enemy.id, enemy]));
@@ -98,6 +106,10 @@ export const WAVE_DEFENSE_TOWERS = [
   { id: 'watcher_eye', name: 'Mata Pengawas', glyph: '⊙', cost: 205, damage: 46, rate: 0.55, range: 224, projectileSpeed: 780, execute: 0.35, executeBonus: 2.4, color: '#f0a878', shape: 'eye', desc: 'Menembak jauh dan menghabisi musuh di bawah 35% HP dengan damage 2,4 kali.' },
   { id: 'spiral_anchor', name: 'Jangkar Lingkar', glyph: '⚓', cost: 160, damage: 26, rate: 0.9, range: 150, splash: 40, projectileSpeed: 500, magic: true, slow: 0.62, slowTime: 2.4, color: '#8fb6ff', shape: 'anchor', desc: 'Jangkar sihir yang meledak di area dan memperlambat semua yang tertangkap hingga 62% selama 2,4 detik.' },
   { id: 'hourglass', name: 'Jam Pasir Ketiga', glyph: '⧗', cost: 185, damage: 0, rate: 0.1, range: 0, projectileSpeed: 0, support: true, field: { radius: 148, slow: 0.24 }, color: '#d8c0ff', shape: 'hourglass', desc: 'Tidak menembak. Medan waktu di radius 148 memperlambat setiap musuh 24% selama menara ini berdiri.' },
+  { id: 'storm_lance', name: 'Tombak Badai', glyph: '⌁', cost: 200, damage: 56, rate: 0.6, range: 214, projectileSpeed: 920, pierce: 3, magic: true, color: '#8fd0ff', shape: 'lance', desc: 'Tombak petir menembus tiga musuh dalam satu garis imbasan; damage sihir berjangkauan panjang.' },
+  { id: 'pyre_altar', name: 'Altar Bara', glyph: '☼', cost: 175, damage: 0, rate: 0.1, range: 0, projectileSpeed: 0, support: true, field: { radius: 136, dps: 16 }, color: '#f08a52', shape: 'pyre', desc: 'Tidak menembak. Api abadi membakar setiap musuh dalam radius 136 sebesar 16 damage per detik.' },
+  { id: 'twin_ballista', name: 'Balista Kembar', glyph: '⋔', cost: 195, damage: 30, rate: 0.74, range: 172, projectileSpeed: 580, multiShot: 2, color: '#e0b98a', shape: 'twin', desc: 'Melepas dua anak panah sekaligus ke dua target berbeda; tekanan konstan di jalan lebar.' },
+  { id: 'tithe_altar', name: 'Altar Persepuluhan', glyph: '¤', cost: 150, damage: 24, rate: 0.9, range: 128, projectileSpeed: 540, tithe: 0.25, color: '#e8cf7a', shape: 'tithe', desc: 'Tanda persepuluhan membuat musuh yang gugur memberi 25% emas lebih banyak selama enam detik.' },
 ];
 
 export const WAVE_DEFENSE_TOWER_BY_ID = Object.fromEntries(WAVE_DEFENSE_TOWERS.map((tower) => [tower.id, tower]));
@@ -124,6 +136,10 @@ const TOWER_ICON_PATHS = {
   watcher_eye: (c) => `<path d="M6 20 Q20 8 34 20 Q20 32 6 20 Z" fill="${c}" stroke="#fff0cb" stroke-width="1.4"/><circle cx="20" cy="20" r="5" fill="#1d130e"/><circle cx="21" cy="19" r="2" fill="#fff"/>`,
   spiral_anchor: (c) => `<path d="M20 8 V29" stroke="${c}" stroke-width="3" stroke-linecap="round"/><path d="M13 14 H27" stroke="${c}" stroke-width="2.6" stroke-linecap="round"/><path d="M10 22 C11 30 29 30 30 22" fill="none" stroke="#e4eeff" stroke-width="2.4" stroke-linecap="round"/><circle cx="20" cy="9" r="3" fill="none" stroke="#fff" stroke-width="1.5"/>`,
   hourglass: (c) => `<path d="M11 8 H29 L20 20 Z M20 20 L11 32 H29 Z" fill="${c}" fill-opacity="0.72" stroke="#f3e8ff" stroke-width="1.6" stroke-linejoin="round"/><circle cx="20" cy="20" r="2.2" fill="#fff"/>`,
+  storm_lance: (c) => `<path d="M8 30 L31 8" stroke="${c}" stroke-width="3" stroke-linecap="round"/><path d="M22 8 H32 V18" fill="none" stroke="#e8f7ff" stroke-width="2.2" stroke-linejoin="round"/><path d="M12 24 L17 20 M17 28 L22 24" stroke="#fff" stroke-width="1.4" stroke-linecap="round"/>`,
+  pyre_altar: (c) => `<path d="M20 7 C28 15 29 25 20 32 C11 25 12 15 20 7 Z" fill="${c}"/><path d="M20 15 C24 20 24 26 20 30 C16 26 16 20 20 15 Z" fill="#fff0cb"/><path d="M9 31 H31" stroke="#f2e1be" stroke-width="2.4" stroke-linecap="round"/>`,
+  twin_ballista: (c) => `<path d="M7 26 L20 11" stroke="${c}" stroke-width="2.4" stroke-linecap="round"/><path d="M20 26 L32 11" stroke="${c}" stroke-width="2.4" stroke-linecap="round"/><path d="M8 15 C14 9 20 12 21 20" fill="none" stroke="#f2e1be" stroke-width="2"/><path d="M31 14 C26 9 22 11 20 19" fill="none" stroke="#f2e1be" stroke-width="2"/><circle cx="20" cy="28" r="3.4" fill="#fff0cb"/>`,
+  tithe_altar: (c) => `<circle cx="20" cy="20" r="11" fill="none" stroke="${c}" stroke-width="2.4"/><circle cx="20" cy="20" r="5.6" fill="${c}" fill-opacity="0.8"/><path d="M20 6 V11 M20 29 V34 M6 20 H11 M29 20 H34" stroke="#fff0cb" stroke-width="1.8" stroke-linecap="round"/>`,
 };
 
 export function waveDefenseTowerIconSvg(towerId, size = 36) {
@@ -171,9 +187,12 @@ const RIG_FAMILY = {
   cinder_wraith: 'wraith', grave_chorister: 'humanoid', tower_breaker: 'brute',
   obsidian_golem: 'colossus', rift_hopper: 'humanoid', lantern_moth: 'wraith',
   grave_taxer: 'humanoid',
+  ward_sentinel: 'humanoid', null_priest: 'humanoid', revenant_knight: 'humanoid',
+  frenzy_hound: 'hound', choir_acolyte: 'wraith', bone_archon: 'brute',
   bone_colossus: 'colossus', ember_wyrm: 'brute', plague_matriarch: 'brute',
   iron_warden: 'colossus', frost_titan: 'colossus', ashen_sovereign: 'colossus',
   spiral_tyrant: 'colossus', lantern_devourer: 'brute', spiral_choir: 'wraith',
+  choir_regent: 'wraith', iron_choir: 'colossus',
 };
 
 export function waveDefenseRigFor(kind) {
@@ -210,6 +229,8 @@ export const SPIRAL_STORY = [
   { tier: 4, title: 'Pemungut dari Kubur', line: 'Mereka tidak hanya merusak gerbang — mereka menagih upah dari emasmu.', boss: 'lantern_devourer' },
   { tier: 5, title: 'Tingkat Tanpa Nama', line: 'Peta berhenti berarti. Hanya jalan, menara, dan napas yang tersisa.', boss: 'spiral_tyrant' },
   { tier: 6, title: 'Lingkar yang Menutup', line: 'Tidak ada puncak. Hanya kamu, malam, dan satu gelombang lagi.', boss: null },
+  { tier: 7, title: 'Koor yang Menjawab', line: 'Nyanyian di bawah lantai kini punya wajah, dan wajah itu mengingat namamu.', boss: 'choir_regent' },
+  { tier: 8, title: 'Besi yang Berdoa', line: 'Lingkar terakhir bukan batu, melainkan koor besi yang berdoa agar kau bertahan selamanya.', boss: 'iron_choir' },
 ];
 
 export function spiralStoryForTier(tier) {
@@ -412,7 +433,7 @@ export const WAVE_DEFENSE_MAPS = MAP_BLUEPRINTS.map((map) => ({
 }));
 export const WAVE_DEFENSE_MAP_BY_ID = Object.fromEntries(WAVE_DEFENSE_MAPS.map((map) => [map.id, map]));
 
-// ── 24 hand-authored waves, six bosses ─────────────────────────────────────
+// ── 32 hand-authored waves, eight bosses ──────────────────────────────────
 export const WAVE_DEFENSE_WAVES = [
   { label: 'Debu di Jalan', groups: [['ashen_ghoul', 6, 0.92]] },
   { label: 'Lari Sebelum Fajar', groups: [['ash_runner', 8, 0.62]] },
@@ -438,6 +459,14 @@ export const WAVE_DEFENSE_WAVES = [
   { label: 'Tembok Retak', groups: [['iron_ogre', 10, 0.9], ['siege_ram', 5, 1.5, 2.2]] },
   { label: 'Pasukan Terakhir', groups: [['bone_shield', 12, 0.55], ['ember_hound', 12, 0.5, 1.8], ['void_priest', 6, 0.9, 4.4]] },
   { label: 'Raja Abu', groups: [['ashen_sovereign', 1, 1, 1], ['iron_ogre', 6, 1.1, 4.4], ['plague_cultist', 4, 0.9, 6]] },
+  { label: 'Sisa Raja', groups: [['ashen_ghoul', 10, 0.6], ['bone_shield', 8, 0.8, 2.4], ['ward_sentinel', 2, 1.4, 3.4]] },
+  { label: 'Penjaga Segel', groups: [['ward_sentinel', 6, 1.1], ['null_priest', 3, 1.5, 2.8]] },
+  { label: 'Ksatria yang Kembali', groups: [['revenant_knight', 5, 1.3], ['cinder_brute', 3, 1.8, 3.8]] },
+  { label: 'Bupati Koor', groups: [['choir_regent', 1, 1, 1], ['choir_acolyte', 5, 0.9, 4.2], ['void_priest', 2, 1.4, 6.4]] },
+  { label: 'Anjing Kegilaan', groups: [['frenzy_hound', 12, 0.5], ['ember_hound', 8, 0.6, 2.2]] },
+  { label: 'Uskup Tulang', groups: [['bone_archon', 4, 1.6], ['bone_shield', 10, 0.7, 2.6], ['choir_acolyte', 4, 1, 4]] },
+  { label: 'Paduan Suara Besi', groups: [['null_priest', 6, 1.1], ['revenant_knight', 6, 1.1, 2.2], ['choir_acolyte', 6, 0.9, 4.4]] },
+  { label: 'Koor Besi', groups: [['iron_choir', 1, 1, 1], ['bone_archon', 2, 1.8, 4.2], ['revenant_knight', 4, 1.2, 6], ['choir_acolyte', 4, 0.9, 8]] },
 ];
 
 // Past wave 24 (or immediately, once the campaign is done) the endless mode
@@ -587,7 +616,15 @@ function spawnEnemy(match, typeId, traveled = 0, { summoned = false } = {}) {
     armor: def.armor || 0,
     armorAura: def.armorAura || 0,
     armorBonus: 0,
+    ward: def.ward || 0,
+    magicResist: def.magicResist || 0,
+    revive: def.revive || null,
+    revived: false,
+    enrage: def.enrage || 0,
     markTimer: 0,
+    tithe: 0,
+    titheTimer: 0,
+    burnDps: 0,
     healAura: def.healAura || 0,
     healTimer: 1.4,
     hasteAura: def.hasteAura || 0,
@@ -818,34 +855,40 @@ export function waveDefenseRefreshAuras(match) {
 // the live tower list each tick, so selling or silencing one stops it at once.
 export function waveDefenseRefreshFields(match) {
   if (!match) return match;
-  for (const enemy of match.enemies) enemy.fieldSlow = 0;
+  for (const enemy of match.enemies) {
+    enemy.fieldSlow = 0;
+    enemy.burnDps = 0;
+  }
   for (const tower of match.towers) {
     if (tower.disabled > 0) continue;
     const field = WAVE_DEFENSE_TOWER_BY_ID[tower.towerId]?.field;
     if (!field) continue;
     const radius2 = field.radius * field.radius;
-    const slow = Math.min(0.6, field.slow * tower.level);
+    const slow = field.slow ? Math.min(0.6, field.slow * tower.level) : 0;
+    const burn = field.dps ? field.dps * tower.level : 0;
     for (const enemy of match.enemies) {
       if (enemy.dead) continue;
       const dx = enemy.x - tower.x;
       const dy = enemy.y - tower.y;
       if (dx * dx + dy * dy > radius2) continue;
-      enemy.fieldSlow = Math.max(enemy.fieldSlow, slow);
+      if (slow > 0) enemy.fieldSlow = Math.max(enemy.fieldSlow, slow);
+      if (burn > 0) enemy.burnDps = Math.max(enemy.burnDps, burn);
     }
   }
   return match;
 }
 
 // The whole damage pipeline in one pure step: lantern mark bonus, then armour
-// (magic ignores three quarters of it, forge shred strips a flat chunk) plus any
-// herald armour aura.
+// (magic ignores three quarters of it, forge shred strips a flat chunk), any
+// herald armour aura, and finally an enemy's own magic resistance.
 export function waveDefenseIncomingDamage(amount, enemy, { magic = false } = {}) {
   if (!enemy) return 0;
   const raw = Math.max(1, Number(amount) || 1) * (enemy.markTimer > 0 ? 1.2 : 1);
   const shred = enemy.shredTimer > 0 ? (enemy.shred || 0) : 0;
   const base = (magic ? (enemy.armor || 0) * 0.25 : (enemy.armor || 0)) - shred;
   const armor = Math.min(0.85, Math.max(0, base) + (enemy.armorBonus || 0) * (magic ? 0.5 : 1));
-  return Math.max(1, raw * (1 - armor));
+  const resist = magic ? Math.min(0.8, enemy.magicResist || 0) : 0;
+  return Math.max(1, raw * (1 - armor) * (1 - resist));
 }
 
 export function waveDefenseTowerStats(tower) {
@@ -907,15 +950,41 @@ function addParticles(match, x, y, baseCount, color, { speed = 72, spread = TAU,
 
 function damageEnemy(match, enemy, amount, { magic = false, source = null } = {}) {
   if (!enemy || enemy.dead) return 0;
-  const dealt = waveDefenseIncomingDamage(amount, enemy, { magic });
+  let dealt = waveDefenseIncomingDamage(amount, enemy, { magic });
+  let absorbed = 0;
+  if (enemy.ward > 0) {
+    absorbed = Math.min(enemy.ward, dealt);
+    enemy.ward -= absorbed;
+    dealt -= absorbed;
+  }
+  match.stats.damage += dealt + absorbed;
   enemy.hp -= dealt;
-  match.stats.damage += dealt;
   if (enemy.hp <= 0) {
-    enemy.dead = true;
-    match.gold += enemy.bounty;
-    match.stats.goldEarned += enemy.bounty;
-    match.stats.kills += 1;
     const def = WAVE_DEFENSE_ENEMY_BY_ID[enemy.type];
+    // A Revenant (or the Iron Choir) gets one second wind before the kill counts.
+    if (def?.revive && !enemy.revived) {
+      enemy.revived = true;
+      enemy.hp = Math.max(1, Math.round(enemy.maxHp * def.revive.hp));
+      enemy.ward = 0;
+      enemy.poisonTimer = 0;
+      enemy.burnDps = 0;
+      enemy.stunTimer = 0;
+      enemy.markTimer = 0;
+      addEffect(match, enemy.x, enemy.y, 34, def.color || enemy.color, 0.5);
+      addParticles(match, enemy.x, enemy.y, 12, def.color || enemy.color, {
+        speed: 92,
+        size: 3,
+        life: 0.62,
+        glow: true,
+      });
+      pushText(match, `${enemy.name} bangkit kembali!`, '#d8c0ff');
+      return dealt;
+    }
+    enemy.dead = true;
+    const bounty = Math.round(enemy.bounty * (1 + (enemy.tithe || 0)));
+    match.gold += bounty;
+    match.stats.goldEarned += bounty;
+    match.stats.kills += 1;
     if (def?.split && !enemy.summoned) {
       for (let i = 0; i < (def.splitCount || 2); i += 1) {
         match.splitQueue.push({ type: def.split, traveled: Math.max(0, enemy.traveled - 6 - i * 4) });
@@ -930,7 +999,7 @@ function damageEnemy(match, enemy, amount, { magic = false, source = null } = {}
     }
     if (enemy.boss) {
       match.stats.bossesDown += 1;
-      pushText(match, `${enemy.name} gugur! +${enemy.bounty} emas`, '#ffd166');
+      pushText(match, `${enemy.name} gugur! +${bounty} emas`, '#ffd166');
     }
     addEffect(match, enemy.x, enemy.y, enemy.boss ? 55 : 20, enemy.color, 0.45);
     addParticles(match, enemy.x, enemy.y, enemy.boss ? 28 : 9, enemy.color, {
@@ -952,9 +1021,8 @@ function fireTower(match, tower, target, stats) {
   tower.angle = Math.atan2(target.y - tower.y, target.x - tower.x);
   tower.shots += 1;
   tower.recoil = 1;
-  let damage = stats.damage;
-  if (stats.shape === 'sniper' && tower.shots % 4 === 0) damage *= 2.25;
-  if (stats.execute && target.hp / target.maxHp <= stats.execute) damage *= stats.executeBonus || 2;
+  let base = stats.damage;
+  if (stats.shape === 'sniper' && tower.shots % 4 === 0) base *= 2.25;
   if (stats.healCastle) healCastle(match, stats.healCastle);
   addParticles(match, tower.x + Math.cos(tower.angle) * 14, tower.y - 6 + Math.sin(tower.angle) * 14, 3, stats.color, {
     speed: 62,
@@ -964,8 +1032,46 @@ function fireTower(match, tower, target, stats) {
     life: 0.24,
     glow: true,
   });
+  // Twin ballistas loose one bolt per distinct target in range.
+  const shots = Math.max(1, Math.floor(stats.multiShot || 1));
+  const targets = [target];
+  if (shots > 1) {
+    for (const other of match.enemies) {
+      if (targets.length >= shots) break;
+      if (other.dead || targets.includes(other)) continue;
+      if (Math.hypot(other.x - tower.x, other.y - tower.y) > stats.range) continue;
+      targets.push(other);
+    }
+  }
+  for (const shotTarget of targets) {
+    let damage = base;
+    if (stats.execute && shotTarget.hp / shotTarget.maxHp <= stats.execute) damage *= stats.executeBonus || 2;
+    launchProjectile(match, tower, shotTarget, stats, damage);
+  }
+}
+
+function launchProjectile(match, tower, target, stats, damage) {
   if (match.projectiles.length >= WAVE_DEFENSE_MAX_PROJECTILES) {
-    impactProjectile(match, { target, damage, splash: stats.splash || 0, magic: stats.magic, slow: stats.slow, slowTime: stats.slowTime, poison: stats.poison, poisonTime: stats.poisonTime, mark: stats.mark || 0, stun: stats.stun || 0, shred: stats.shred || 0, shredTime: stats.shredTime || 0, chain: stats.chain || 0, x: target.x, y: target.y, color: stats.color });
+    impactProjectile(match, {
+      target,
+      damage,
+      splash: stats.splash || 0,
+      magic: stats.magic,
+      slow: stats.slow,
+      slowTime: stats.slowTime,
+      poison: stats.poison,
+      poisonTime: stats.poisonTime,
+      mark: stats.mark || 0,
+      stun: stats.stun || 0,
+      shred: stats.shred || 0,
+      shredTime: stats.shredTime || 0,
+      chain: stats.chain || 0,
+      pierce: stats.pierce || 0,
+      tithe: stats.tithe || 0,
+      x: target.x,
+      y: target.y,
+      color: stats.color,
+    });
     return;
   }
   match.projectiles.push({
@@ -987,6 +1093,8 @@ function fireTower(match, tower, target, stats) {
     shred: stats.shred || 0,
     shredTime: stats.shredTime || 0,
     chain: stats.chain || 0,
+    pierce: stats.pierce || 0,
+    tithe: stats.tithe || 0,
     color: stats.color,
     shape: stats.shape,
     life: 2.6,
@@ -1019,6 +1127,19 @@ function impactProjectile(match, projectile) {
       size: 2.2,
       life: 0.28,
     });
+  }
+  // Storm lances punch through a short line of bodies behind the first target.
+  if (projectile.pierce > 0) {
+    let pierced = 0;
+    for (const enemy of match.enemies) {
+      if (pierced >= projectile.pierce) break;
+      if (enemy.dead || enemy === target) continue;
+      if (Math.hypot(enemy.x - projectile.x, enemy.y - projectile.y) > 74) continue;
+      damageEnemy(match, enemy, projectile.damage * 0.8, { magic: true });
+      applyStatus(match, enemy, projectile);
+      addEffect(match, enemy.x, enemy.y, 12, projectile.color, 0.22);
+      pierced += 1;
+    }
   }
   if (projectile.chain > 0) {
     let source = target && !target.dead ? target : null;
@@ -1059,6 +1180,10 @@ function applyStatus(match, enemy, projectile) {
   if (projectile.shred > 0) {
     enemy.shred = Math.max(enemy.shred || 0, projectile.shred);
     enemy.shredTimer = Math.max(enemy.shredTimer || 0, projectile.shredTime || 4);
+  }
+  if (projectile.tithe > 0) {
+    enemy.tithe = Math.max(enemy.tithe || 0, projectile.tithe);
+    enemy.titheTimer = Math.max(enemy.titheTimer || 0, 6);
   }
 }
 
@@ -1172,6 +1297,10 @@ function updateEnemies(match, dt) {
     if (enemy.slowTimer > 0) enemy.slowTimer -= dt;
     else enemy.slowFactor = 1;
     if (enemy.markTimer > 0) enemy.markTimer = Math.max(0, enemy.markTimer - dt);
+    if (enemy.titheTimer > 0) {
+      enemy.titheTimer = Math.max(0, enemy.titheTimer - dt);
+      if (enemy.titheTimer <= 0) enemy.tithe = 0;
+    }
     if (enemy.shredTimer > 0) {
       enemy.shredTimer -= dt;
       if (enemy.shredTimer <= 0) enemy.shred = 0;
@@ -1186,6 +1315,10 @@ function updateEnemies(match, dt) {
     if (enemy.poisonTimer > 0) {
       enemy.poisonTimer -= dt;
       damageEnemy(match, enemy, enemy.poisonDps * dt, { magic: true });
+      if (enemy.dead) continue;
+    }
+    if (enemy.burnDps > 0) {
+      damageEnemy(match, enemy, enemy.burnDps * dt, { magic: true });
       if (enemy.dead) continue;
     }
     // Tower Breakers pick the closest live turret and silence it for a moment.
@@ -1250,7 +1383,8 @@ function updateEnemies(match, dt) {
     }
 
     const fieldFactor = 1 - Math.min(0.7, enemy.fieldSlow || 0);
-    let step = enemy.speed * (1 + (enemy.hasteBonus || 0)) * enemy.slowFactor * fieldFactor * dt;
+    const enrage = enemy.enrage > 0 && enemy.hp / enemy.maxHp <= 0.4 ? 1 + enemy.enrage : 1;
+    let step = enemy.speed * enrage * (1 + (enemy.hasteBonus || 0)) * enemy.slowFactor * fieldFactor * dt;
     while (step > 0 && enemy.pathIndex < match.map.path.length) {
       const target = match.map.path[enemy.pathIndex];
       const dx = target.x - enemy.x;
@@ -1829,6 +1963,37 @@ function drawTower(ctx, tower, def, selected) {
     ctx.stroke();
     ctx.fillStyle = color;
     ctx.beginPath(); ctx.arc(0, -2, 3, 0, TAU); ctx.fill();
+  } else if (def.shape === 'lance') {
+    ctx.fillRect(-2.5, -29, 5, 34);
+    ctx.beginPath();
+    ctx.moveTo(0, -32); ctx.lineTo(8, -22); ctx.lineTo(-8, -22); ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(230,248,255,0.7)';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.moveTo(-9, -6); ctx.lineTo(9, -6); ctx.stroke();
+  } else if (def.shape === 'pyre') {
+    ctx.fillRect(-11, 2, 22, 8);
+    ctx.beginPath();
+    ctx.moveTo(0, -28);
+    ctx.quadraticCurveTo(13, -8, 0, 6);
+    ctx.quadraticCurveTo(-13, -8, 0, -28);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255,244,200,0.75)';
+    ctx.beginPath();
+    ctx.moveTo(0, -18);
+    ctx.quadraticCurveTo(6, -8, 0, 2);
+    ctx.quadraticCurveTo(-6, -8, 0, -18);
+    ctx.fill();
+  } else if (def.shape === 'twin') {
+    ctx.fillRect(-9, -6, 18, 12);
+    ctx.fillRect(-6.5, -22, 3, 18);
+    ctx.fillRect(3.5, -22, 3, 18);
+    ctx.beginPath(); ctx.arc(0, 4, 8, 0, TAU); ctx.fill();
+  } else if (def.shape === 'tithe') {
+    ctx.fillRect(-10, 0, 20, 8);
+    ctx.beginPath(); ctx.arc(0, -9, 10, 0, TAU); ctx.fill();
+    ctx.fillStyle = 'rgba(255,244,203,0.85)';
+    ctx.beginPath(); ctx.arc(0, -9, 4, 0, TAU); ctx.fill();
   } else {
     ctx.fillRect(-4, -24, 8, 28);
     ctx.beginPath(); ctx.arc(0, 4, 9, 0, TAU); ctx.fill();
@@ -1943,6 +2108,22 @@ function drawEnemy(ctx, enemy, time = 0) {
     ctx.setLineDash([3, 3]);
     ctx.beginPath(); ctx.arc(enemy.x, enemy.y, enemy.radius + 5, 0, TAU); ctx.stroke();
     ctx.setLineDash([]);
+  }
+  if (enemy.ward > 0) {
+    const maxWard = WAVE_DEFENSE_ENEMY_BY_ID[enemy.type]?.ward || enemy.ward;
+    ctx.strokeStyle = 'rgba(180,220,255,0.85)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(enemy.x, enemy.y, enemy.radius + 4, -Math.PI / 2, -Math.PI / 2 + TAU * Math.min(1, enemy.ward / maxWard));
+    ctx.stroke();
+  }
+  if (enemy.burnDps > 0) {
+    ctx.fillStyle = 'rgba(255,150,80,0.85)';
+    ctx.beginPath(); ctx.arc(enemy.x - 7, enemy.y - 10, 2.4, 0, TAU); ctx.fill();
+  }
+  if (enemy.titheTimer > 0) {
+    ctx.fillStyle = 'rgba(240,214,110,0.9)';
+    ctx.beginPath(); ctx.arc(enemy.x + 8, enemy.y - 10, 2.2, 0, TAU); ctx.fill();
   }
   if (enemy.hp < enemy.maxHp) {
     const width = enemy.boss ? 42 : 22;

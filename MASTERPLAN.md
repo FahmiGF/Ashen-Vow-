@@ -1,6 +1,6 @@
 # Ashen Vow — Masterplan 4.0
 
-**29 November 2026 · Baseline audit v0.41.0 · Status tree saat ini v0.47.0 · Roadmap menuju v1.0**
+**29 November 2026 · Baseline audit v0.41.0 · Status tree saat ini v0.48.0 · Roadmap menuju v1.0**
 
 > Rencana sebelumnya diarsipkan utuh di [`docs/archive/MASTERPLAN-3.0.md`](docs/archive/MASTERPLAN-3.0.md) (Master Plan 3.0) dan [`docs/archive/MASTERPLAN-2.0.md`](docs/archive/MASTERPLAN-2.0.md) (Master Plan 2.0).
 

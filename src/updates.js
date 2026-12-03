@@ -7,6 +7,29 @@ export { GAME_VERSION };
 
 export const UPDATE_LOG = [
   {
+    version: '0.48.0',
+    date: '3 Desember 2026',
+    title: 'UPDATE XXXVIII — THE IRON CHOIR: GELOMBANG 25–32, EMPAT MENARA BARU & TIGA PULUH SEMBILAN MUSUH',
+    tag: '32 GELOMBANG KAMPANYE · 24 MENARA · 39 MUSUH · 11 BOS · 8 TINGKAT KRONIK LINGKAR · 4 MENARA BLENDER BARU · WARD · MAGIC RESIST · REVIVE · ENRAGE · BURN · TITHE',
+    summary:
+      'Wave Defense tumbuh dari 24 menjadi 32 gelombang kampanye dengan delapan gelombang bos, empat menara baru yang masing-masing membawa mekanik sendiri, dan delapan tubuh musuh baru termasuk dua bos koor. Empat menara baru juga dibuat di Blender 5.3.0 sebagai GLB ber-armature dengan render EEVEE, sehingga kit menara menjadi 24 model. Semua data tetap deterministik, bisa diuji di Node, dan tidak menambah kunci simpanan: rekor tetap hidup di progress.wavedefense di dalam ashen-vow-progress-v1.',
+    highlights: [
+      'Gelombang 25–32 (src/wavedefense.js): delapan gelombang anyar dengan empat gelombang bos baru — Choir Regent di gelombang 28 dan The Iron Choir di gelombang 32 — sementara Ashen Sovereign kini menjadi bos tengah kampanye di gelombang 24. Setiap gelombang tetap ditulis tangan, bukan digenerate.',
+      'Empat menara baru (total 24): Tombak Badai (200 emas, 56 damage sihir, menembus tiga tubuh dalam satu imbasan), Altar Bara (175, medan bakar 16 damage/detik di radius 136), Balista Kembar (195, dua anak panah ke dua target) dan Altar Persepuluhan (150, menandai musuh agar memberi 25% emas lebih banyak selama enam detik).',
+      'Delapan tubuh baru (39 entri musuh, 11 bos): Ward Sentinel (perisai 110 damage), Null Priest (menolak 55% sihir dan merawat sekitar), Revenant Knight (bangkit sekali dengan 45% HP), Frenzy Hound (+55% kecepatan di bawah 40% HP), Choir Acolyte (+28% kecepatan aura), Bone Archon (+16% armor dan regen aura), Choir Regent (24.000 HP, memanggil tiga akolit setiap enam detik) dan The Iron Choir (26.000 HP, menolak 35% sihir, memanggil revenant, bangkit sekali dengan 35% HP).',
+      'Mekanik baru di pipeline damage: ward menyerap damage mentah sebelum HP, magicResist mengalikan damage sihir setelah armor, revive memberi satu kesempatan bangkit dengan efek dan teks, enrage mempercepat musuh yang sekarat, burnDps membakar musuh di dalam medan Altar Bara, dan tithe menaikkan bounty selama status aktif. Semuanya dihitung di waveDefenseIncomingDamage, damageEnemy, waveDefenseRefreshFields, fireTower/launchProjectile dan updateEnemies.',
+      'Blender 5.3.0: tools/blender-gen.py mendapat TOWER_BUILDERS untuk storm_lance, pyre_altar, twin_ballista dan tithe_altar — masing-masing dengan armature dua tulang, klip Idle/Fire, render EEVEE 512px dan ekspor GLB ke assets/blender/towers/. Filter pekerjaan membuat npm run assets:blender -- <id> hanya membangun aset yang diminta; BLENDER_TOWER_IDS di src/blender_assets.js kini berisi 24 id.',
+      'Kronik Lingkar naik dari enam menjadi delapan tingkat: Koor yang Menjawab (Choir Regent) dan Besi yang Berdoa (The Iron Choir) menutup lingkar, dan HUD merangkum 24 menara, 39 musuh serta 11 bos langsung dari tabel data.',
+      'Renderer: drawTower menggambar siluet lance, pyre, twin dan tithe; drawEnemy menambah busur ward, bara burn dan ember tithe sehingga setiap mekanik baru terbaca di medan tanpa membuka panel.',
+      'Keseimbangan: The Iron Choir disetel ke 26.000 HP dan kecepatan 11 agar papan 24 menara yang sepenuhnya diupgrade benar-benar bisa menumbangkannya sebelum mencapai mahkota — uji kemenangan gelombang 32 kini mencatat bos yang benar-benar gugur.',
+    ],
+    fixes: [
+      'Uji medan bakar menempatkan Altar Bara tepat di jalur musuh sehingga burnDps benar-benar terbaca; sebelumnya menara ditempatkan di luar radius dan uji gagal secara palsu.',
+      'Label gelombang kampanye di hub kini mengikuti WAVE_DEFENSE_TOTAL_WAVES, jadi angka 32 tidak perlu ditulis ulang saat daftar gelombang berubah.',
+      'Salinan hub dan tombol menu tidak lagi menyebut 3 benteng / 12 menara / 6 bos; semuanya membaca 9 benteng, 32 gelombang, 24 menara dan 11 bos.',
+    ],
+  },
+  {
     version: '0.47.0',
     date: '29 November 2026',
     title: 'UPDATE XXXVII — BLENDER 3D PIPELINE, ONLINE CO-OP ROOMS & WAJAH/TUBUH PENJAGA',
