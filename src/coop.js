@@ -954,3 +954,37 @@ export class CoopClient {
     return this.interpolator.sample(nowMs);
   }
 }
+
+// ── Godot 4.7 ENet Dedicated/Listen-Host Integration ───────────────────────
+export const GODOT_MULTIPLAYER_CONFIG = Object.freeze({
+  engine: 'Godot 4.7',
+  transport: 'ENetMultiplayerPeer',
+  defaultPort: 7000,
+  maxPlayers: COOP_MAX_PLAYERS,
+  protocolVersion: 'v0.49.0',
+  projectDir: 'godot',
+  mainScene: 'res://scenes/lobby.tscn',
+  worldScene: 'res://scenes/world.tscn',
+  playerScene: 'res://scenes/player.tscn',
+  autoload: 'NetworkManager',
+  headlessHostCmd: 'godot --headless --path godot -- --server --port=7000',
+  listenClientCmd: 'godot --path godot',
+});
+
+export function godotHostInfo(options = {}) {
+  const host = String(options.host || '127.0.0.1').trim() || '127.0.0.1';
+  const rawPort = Number(options.port);
+  const port = Number.isInteger(rawPort) && rawPort >= 1024 && rawPort <= 65535
+    ? rawPort
+    : GODOT_MULTIPLAYER_CONFIG.defaultPort;
+  const maxPlayers = Math.max(1, Math.min(COOP_MAX_PLAYERS, Math.round(Number(options.maxPlayers) || GODOT_MULTIPLAYER_CONFIG.maxPlayers)));
+  return {
+    ...GODOT_MULTIPLAYER_CONFIG,
+    host,
+    port,
+    maxPlayers,
+    enetAddress: `${host}:${port}`,
+    wsRelayPath: '/ws',
+    headlessHostCmd: `godot --headless --path godot -- --server --port=${port}`,
+  };
+}

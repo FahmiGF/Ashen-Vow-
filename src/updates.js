@@ -7,6 +7,25 @@ export { GAME_VERSION };
 
 export const UPDATE_LOG = [
   {
+    version: '0.49.0',
+    date: '3 Desember 2026',
+    title: 'UPDATE XXXIX — GODOT 4.7 MULTIPLAYER (ENet HOST/JOIN) & MASTERPLAN SYNC',
+    tag: 'GODOT 4.7 ENET (:7000) · DEDICATED & LISTEN-HOST · MULTIPLAYERSPAWNER · MULTIPLAYERSYNCHRONIZER · SCENE_MULTIPLAYER AUTH · DUAL-REALITY PHASE SYNC · GET /api/godot · MASTERPLAN & PHASE 5 PRD',
+    summary:
+      'Ashen Vow kini memiliki proyek pendamping Godot 4.7 ENet Multiplayer di folder godot/ untuk hosting game multipemain berotoritas server (baik listen-host langsung dari lobby maupun dedicated headless server via --server --port=7000). Panel Co-op web menampilkan status serta perintah peluncuran Godot, server.js membuka endpoint GET /api/godot, dan MASTERPLAN.md diselaraskan ke snapshot aktual v0.49.0 bersama PRD Phase 5 menuju v1.0.0.',
+    highlights: [
+      'Godot 4.7 ENetMultiplayerPeer (godot/project.godot, godot/scripts/network_manager.gd): autoload NetworkManager mendukung listen-server (Host ENet di port 7000), headless dedicated server (--headless --path godot -- --server --port=7000), SceneMultiplayer token handshake (auth_callback), serta OfflineMultiplayerPeer reset saat keluar sesi.',
+      'Sinkronisasi Arena & Phase-Shift (godot/scenes/lobby.tscn, player.tscn, world.tscn): Lobby host/join up to 4 pemain, World memakai MultiplayerSpawner untuk auto-replicate pemain ke semua peer dan sinkronisasi Dual-Reality Fracture [F] (@rpc authority), sementara Player menyinkronkan position/velocity/hp/facing via MultiplayerSynchronizer dengan validasi serangan server (@rpc peer 1).',
+      'Jembatan Web & Server (src/coop.js, server.js, src/main.js): GODOT_MULTIPLAYER_CONFIG dan godotHostInfo() diekspor dari src/coop.js, GET /api/godot mengembalikan alamat ENet + perintah headless/client + jalur relay WebSocket /api/coop, panel #lab-godot-panel tampil di Co-op Hub, dan window.__ashen.godot mengekspos metadata live.',
+      'Ekspor Desktop & Server (godot/export_presets.cfg): preset siap pakai untuk Windows Desktop dan Linux Dedicated Server (headless).',
+      'Penyelarasan Masterplan (MASTERPLAN.md & docs/prd/phase-5-convergence-and-v1.md): tabel snapshot §1 di MASTERPLAN.md diperbarui ke tree live v0.49.0 (951 ruang, 151 bos, 386 tipe musuh, 32 gelombang Wave Defense, 35 GLB + 50 render Blender 5.3.0, Godot 4.7 Multiplayer) dan terhubung ke PRD Phase 5 Convergence → v1.0.0.',
+    ],
+    fixes: [
+      'Memastikan semua 8 file di godot/ lolos validasi statis struktur scene/script (check_godot_project.py: 0 error, 0 warning) dan bebas referensi res:// yang rusak.',
+      'Menyelaraskan version/docs tests (tests/docs.test.js, tests/updates.test.js) pada v0.49.0 tanpa memutus kompatibilitas save co-op atau progression lama.',
+    ],
+  },
+  {
     version: '0.48.0',
     date: '3 Desember 2026',
     title: 'UPDATE XXXVIII — THE IRON CHOIR: GELOMBANG 25–32, EMPAT MENARA BARU & TIGA PULUH SEMBILAN MUSUH',

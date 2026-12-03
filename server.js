@@ -6,6 +6,7 @@ import { extname, join, normalize, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import { GAME_VERSION } from './src/version.js';
+import { godotHostInfo } from './src/coop.js';
 import { createAdminService } from './src/admin_server.js';
 
 const ROOT = fileURLToPath(new URL('.', import.meta.url));
@@ -181,6 +182,30 @@ async function handleCoopStatus(req, res, url) {
   return true;
 }
 
+async function handleGodotStatus(req, res, url) {
+  if (url.pathname !== '/api/godot') return false;
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
+  if (req.method === 'OPTIONS') {
+    res.writeHead(204);
+    res.end();
+    return true;
+  }
+  if (req.method !== 'GET') {
+    jsonResponse(res, 405, { error: 'method-not-allowed' });
+    return true;
+  }
+  const hostHeader = String(req.headers.host || '127.0.0.1').split(':')[0] || '127.0.0.1';
+  const portParam = Number(url.searchParams.get('port'));
+  const info = godotHostInfo({ host: hostHeader, port: portParam || 7000 });
+  jsonResponse(res, 200, {
+    ...info,
+    version: GAME_VERSION,
+    wsRelay: '/api/coop',
+  });
+  return true;
+}
+
 async function handleVoice(req, res, url) {
   if (url.pathname !== '/api/voice') return false;
   if (req.method === 'GET') {
@@ -287,6 +312,7 @@ const server = createServer(async (req, res) => {
     }
     const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
     if (await handleCoopStatus(req, res, url)) return;
+    if (await handleGodotStatus(req, res, url)) return;
     if (await handleVoice(req, res, url)) return;
     if (await admin.handle(req, res, url, ip)) return;
     const target = normalize(join(ROOT, pathname));

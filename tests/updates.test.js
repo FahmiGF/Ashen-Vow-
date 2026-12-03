@@ -266,10 +266,20 @@ test('the 0.47.0 entry documents the Blender pipeline, online co-op and guard cu
   }
 });
 
-test('the latest update documents the Iron Choir Wave Defense expansion', () => {
+test('the latest update documents Godot 4.7 ENet multiplayer host/join and Masterplan sync', () => {
   const latest = LATEST_UPDATE;
-  assert.equal(latest.version, '0.48.0');
+  assert.equal(latest.version, '0.49.0');
   assert.equal(latest.version, GAME_VERSION);
+  const text = [latest.title, latest.summary, ...latest.highlights, ...(latest.fixes || [])].join(' ');
+  for (const pattern of [/Godot 4\.7/i, /ENet/i, /7000/, /NetworkManager/, /MultiplayerSpawner/, /MultiplayerSynchronizer/, /\/api\/godot/, /godotHostInfo/, /MASTERPLAN\.md/, /phase-5-convergence-and-v1\.md/]) {
+    assert.match(text, pattern);
+  }
+});
+
+test('the 0.48.0 entry documents the Iron Choir Wave Defense expansion', () => {
+  const latest = UPDATE_LOG.find((entry) => entry.version === '0.48.0');
+  assert.ok(latest, 'the Iron Choir release remains in the log');
+  assert.equal(latest.version, '0.48.0');
   const text = [latest.title, latest.summary, ...latest.highlights, ...(latest.fixes || [])].join(' ');
   for (const pattern of [/Iron Choir/i, /32 gelombang|32 waves/i, /24 menara/i, /39 musuh/i, /11 bos/i, /Tombak Badai|Storm Lance/i, /Altar Bara|Pyre Altar/i, /Balista Kembar|Twin Ballista/i, /Altar Persepuluhan|Tithe Altar/i, /ward/i, /magicResist|menolak 55% sihir/i, /revive|bangkit/i, /enrage/i, /burn|bakar/i, /tithe/i, /Blender 5\.3\.0/i, /TOWER_BUILDERS/, /Kronik Lingkar/i, /progress\.wavedefense/, /ashen-vow-progress-v1/]) {
     assert.match(text, pattern);

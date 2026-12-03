@@ -1043,6 +1043,8 @@ import {
   normalizeRelay,
   coopRelayFromLocation,
   sanitizeCoopLook,
+  GODOT_MULTIPLAYER_CONFIG,
+  godotHostInfo,
 } from './coop.js';
 
 const $ = (id) => document.getElementById(id);
@@ -14353,6 +14355,14 @@ function buildLabyrinthScreen() {
         <div class="lab-party">${party.map((player) => `<span class="lab-party-slot ${player.leader ? 'leader' : ''}"><b>${esc(player.name)}</b><em>${player.classId}</em><i>${player.ready || player.leader ? 'SIAP' : 'MENUNGGU'}</i></span>`).join('') || '<span class="lab-party-slot empty">SLOT KOSONG</span>'}</div>
         <p class="micro">${COOP_MAX_PLAYERS} slot · musuh diskalakan (${partyScaling(Math.max(1, party.length)).hp}× HP). Snapshot 20 Hz, input 20 Hz, delta terkuantisasi, keepalive 15 s + sambung ulang otomatis. Revive dengan menahan INTERACT di dekat kawan yang tumbang.</p>
         ${localRelay && !connected ? '<p class="micro">Relay ini hanya terjangkau dari mesin ini. Untuk LAN jalankan <kbd>npm run host</kbd> lalu isi <kbd>http://&lt;ip-lokal&gt;:4300</kbd>; untuk online isi alamat relay publik (https) atau buka game lewat domain relay itu.</p>' : ''}
+        <div class="lab-godot-panel" id="lab-godot-panel">
+          <p class="eyebrow">GODOT 4.7 MULTIPLAYER · ${GODOT_MULTIPLAYER_CONFIG.transport.toUpperCase()} :${GODOT_MULTIPLAYER_CONFIG.defaultPort}</p>
+          <p class="micro">Host dedicated server atau listen-host native lewat <kbd>godot/project.godot</kbd> (MultiplayerSpawner + MultiplayerSynchronizer + Dual-Reality Phase Shift <code>[F]</code>).</p>
+          <div class="lab-godot-cmds">
+            <span>Dedicated Host: <code>${esc(godotHostInfo().headlessHostCmd)}</code></span>
+            <span>Listen/Join Client: <code>${esc(godotHostInfo().listenClientCmd)}</code></span>
+          </div>
+        </div>
       </div>`;
   }
 }
@@ -21926,6 +21936,14 @@ Object.defineProperties(window.__ashen, {
         summary: trailerSummary(),
         identity: TRAILER_IDENTITY,
       };
+    },
+  },
+  godot: {
+    configurable: true,
+    get() {
+      return godotHostInfo({
+        host: typeof window !== 'undefined' && window.location?.hostname ? window.location.hostname : '127.0.0.1',
+      });
     },
   },
 });

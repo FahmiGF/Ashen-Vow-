@@ -1,4 +1,10 @@
-# Ashen Vow - v0.48.0
+# Ashen Vow - v0.49.0
+
+## v0.49.0 - Update XXXIX: Godot 4.7 ENet Multiplayer Host/Join & Masterplan Sync
+
+- **Godot 4.7 ENet Multiplayer (`godot/`)**: Standalone hostable Godot 4.7 project supporting listen-host and `--headless -- --server --port=7000` dedicated server hosting via `ENetMultiplayerPeer`, `SceneMultiplayer` token auth, `MultiplayerSpawner`, `MultiplayerSynchronizer`, and server-authoritative Dual-Reality Phase-Shift `[F]`.
+- **Web Relay & Server Bridge (`src/coop.js`, `server.js`, `src/main.js`)**: `GODOT_MULTIPLAYER_CONFIG` & `godotHostInfo()`, live `GET /api/godot` status/launch metadata, `#lab-godot-panel` inside the Co-op Hub, and `window.__ashen.godot`.
+- **Masterplan & Phase 5 PRD**: [`MASTERPLAN.md`](MASTERPLAN.md) reconciled to `v0.49.0` alongside [`docs/prd/phase-5-convergence-and-v1.md`](docs/prd/phase-5-convergence-and-v1.md) charting `v0.49.0` → `v1.0.0`.
 
 ## v0.48.0 - Update XXXVIII: The Iron Choir (Wave Defense Waves 25-32, 24 Towers, 39 Enemies)
 
