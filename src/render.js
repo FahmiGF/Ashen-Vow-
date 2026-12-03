@@ -1,5 +1,20 @@
 // Canvas renderer — procedural medieval art, no external assets.
-import { VIEW_W, VIEW_H, WORLD_W, FLOOR_Y, ROOMS, ATTACKS, BOSS_INFO, RACES, CHARACTERS, DEFAULT_APPEARANCE } from './core.js';
+import {
+  VIEW_W,
+  VIEW_H,
+  WORLD_W,
+  FLOOR_Y,
+  ROOMS,
+  ATTACKS,
+  BOSS_INFO,
+  RACES,
+  CHARACTERS,
+  FACES,
+  BODIES,
+  HAIRS,
+  DEFAULT_APPEARANCE,
+} from './core.js';
+import { blenderBackdropForRoom, loadBlenderImage } from './blender_assets.js';
 
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -799,6 +814,17 @@ export class Renderer {
   }
 
   drawBackground(ctx, room, pal, camX, t, game) {
+    // Subtle Blender EEVEE architectural backdrop rendered behind procedural layers
+    const blenderBgPath = blenderBackdropForRoom(room);
+    const blenderBg = blenderBgPath ? loadBlenderImage(blenderBgPath) : null;
+    if (blenderBg) {
+      ctx.save();
+      ctx.globalAlpha = 0.34;
+      const offsetX = clamp(-camX * 0.14, -120, 0);
+      ctx.drawImage(blenderBg, offsetX, 0, VIEW_W + 120, VIEW_H);
+      ctx.restore();
+    }
+
     // The sky gradient lives in CSS (`background` set in render), so the canvas
     // stays transparent and skips a full-screen fill every frame.
     if (room.biome && room.parallax) {
@@ -839,14 +865,18 @@ export class Renderer {
    * between frames with the same timestamp.
    */
   /** Reuse a gradient object across frames: the geometry only depends on the palette. */
-  cisternGradient(key, build) {
-    if (!this._cisternGrads) this._cisternGrads = new Map();
-    const cached = this._cisternGrads.get(key);
+  cachedGradient(key, build) {
+    if (!this._gradCache) this._gradCache = new Map();
+    const cached = this._gradCache.get(key);
     if (cached) return cached;
-    if (this._cisternGrads.size > 6) this._cisternGrads.clear();
+    if (this._gradCache.size > 64) this._gradCache.clear();
     const made = build(this.ctx);
-    this._cisternGrads.set(key, made);
+    this._gradCache.set(key, made);
     return made;
+  }
+
+  cisternGradient(key, build) {
+    return this.cachedGradient(`cistern:${key}`, build);
   }
 
   drawCisternBackground(ctx, room, pal, camX, t) {
@@ -958,16 +988,18 @@ export class Renderer {
   }
 
   drawMycelialBackground(ctx, room, pal, camX, t) {
-    // A huge luminous spore sac deep in the hollow.
+    // A huge luminous spore sac deep in the hollow (cached at native size).
     const glowX = 720 - camX * 0.1;
     const glowY = 150;
-    const halo = ctx.createRadialGradient(glowX, glowY, 10, glowX, glowY, 260);
-    halo.addColorStop(0, this.alpha(pal.glow, 0.36));
-    halo.addColorStop(0.45, this.alpha(pal.glow, 0.1));
-    halo.addColorStop(1, this.alpha(pal.glow, 0));
-    ctx.fillStyle = halo;
-    // Fill only the halo's bounding box; the rest of the screen is transparent.
-    ctx.fillRect(glowX - 260, glowY - 260, 520, 520);
+    const haloLayer = this.layer(`mycelialHalo:${pal.glow}`, 520, 520, (c, w, h) => {
+      const halo = c.createRadialGradient(w / 2, h / 2, 10, w / 2, h / 2, 260);
+      halo.addColorStop(0, this.alpha(pal.glow, 0.36));
+      halo.addColorStop(0.45, this.alpha(pal.glow, 0.1));
+      halo.addColorStop(1, this.alpha(pal.glow, 0));
+      c.fillStyle = halo;
+      c.fillRect(0, 0, w, h);
+    });
+    if (haloLayer) ctx.drawImage(haloLayer, glowX - 260, glowY - 260);
 
     // Distant mushroom silhouettes.
     ctx.save();
@@ -1033,15 +1065,21 @@ export class Renderer {
     }
     ctx.restore();
 
-    // Fog bands.
+    // Fog bands (cached gradient per palette).
+    const fg = this.cachedGradient(`mycelialFog:${pal.fog}`, (c) => {
+      const g = c.createLinearGradient(0, 0, 0, 80);
+      g.addColorStop(0, this.alpha(pal.fog, 0));
+      g.addColorStop(0.5, this.alpha(pal.fog, 0.14));
+      g.addColorStop(1, this.alpha(pal.fog, 0));
+      return g;
+    });
     for (let i = 0; i < 3; i++) {
       const y = 300 + i * 70;
-      const fg = ctx.createLinearGradient(0, y, 0, y + 80);
-      fg.addColorStop(0, this.alpha(pal.fog, 0));
-      fg.addColorStop(0.5, this.alpha(pal.fog, 0.14));
-      fg.addColorStop(1, this.alpha(pal.fog, 0));
+      ctx.save();
+      ctx.translate(0, y);
       ctx.fillStyle = fg;
-      ctx.fillRect(0, y, VIEW_W, 80);
+      ctx.fillRect(0, 0, VIEW_W, 80);
+      ctx.restore();
     }
 
     // Drifting spores replace the ash.
@@ -1065,12 +1103,15 @@ export class Renderer {
     const style = room.parallax;
     const glow = pal.glow;
     const moonX = 760 - camX * 0.1;
-    const halo = ctx.createRadialGradient(moonX, 108, 6, moonX, 108, 220);
-    halo.addColorStop(0, this.alpha(glow, 0.3));
-    halo.addColorStop(0.45, this.alpha(glow, 0.08));
-    halo.addColorStop(1, this.alpha(glow, 0));
-    ctx.fillStyle = halo;
-    ctx.fillRect(moonX - 220, 108 - 220, 440, 440);
+    const haloLayer = this.layer(`biomeHalo:${glow}`, 440, 440, (c, w, h) => {
+      const halo = c.createRadialGradient(w / 2, h / 2, 6, w / 2, h / 2, 220);
+      halo.addColorStop(0, this.alpha(glow, 0.3));
+      halo.addColorStop(0.45, this.alpha(glow, 0.08));
+      halo.addColorStop(1, this.alpha(glow, 0));
+      c.fillStyle = halo;
+      c.fillRect(0, 0, w, h);
+    });
+    if (haloLayer) ctx.drawImage(haloLayer, moonX - 220, 108 - 220);
     ctx.beginPath();
     ctx.arc(moonX, 108, style === 'throne' ? 62 : 44, 0, Math.PI * 2);
     ctx.fillStyle = this.alpha('#f0d9a8', 0.18);
@@ -1352,25 +1393,50 @@ export class Renderer {
       ctx.globalAlpha = 1;
     }
 
-    // common mist bands
+    // common mist bands (cached gradient per palette)
+    const fg = this.cachedGradient(`biomeFog:${pal.fog}`, (c) => {
+      const g = c.createLinearGradient(0, 0, 0, 90);
+      g.addColorStop(0, this.alpha(pal.fog, 0));
+      g.addColorStop(0.5, this.alpha(pal.fog, 0.12));
+      g.addColorStop(1, this.alpha(pal.fog, 0));
+      return g;
+    });
     for (let i = 0; i < 3; i++) {
       const y = 300 + i * 66;
-      const fg = ctx.createLinearGradient(0, y, 0, y + 90);
-      fg.addColorStop(0, this.alpha(pal.fog, 0));
-      fg.addColorStop(0.5, this.alpha(pal.fog, 0.12));
-      fg.addColorStop(1, this.alpha(pal.fog, 0));
+      ctx.save();
+      ctx.translate(0, y);
       ctx.fillStyle = fg;
-      ctx.fillRect(0, y, VIEW_W, 90);
+      ctx.fillRect(0, 0, VIEW_W, 90);
+      ctx.restore();
     }
   }
 
-  drawBiomePlatforms(ctx, room, pal, t) {
+  drawBiomePlatforms(ctx, room, pal, t, game = null) {
+    const activePhase = game?.fracturePhase ?? 0;
     for (const plat of room.platforms) {
+      const inactive =
+        (plat.reality === 'a' && activePhase !== 0) ||
+        (plat.reality === 'b' && activePhase !== 1);
+      if (inactive) {
+        ctx.save();
+        ctx.globalAlpha = 0.24;
+        ctx.strokeStyle = plat.reality === 'a' ? '#ff6b8b' : '#7de8ff';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([7, 5]);
+        ctx.strokeRect(plat.x, plat.y, plat.w, plat.h);
+        ctx.fillStyle = plat.reality === 'a' ? 'rgba(255, 107, 139, 0.14)' : 'rgba(125, 232, 255, 0.14)';
+        ctx.fillRect(plat.x, plat.y, plat.w, plat.h);
+        ctx.restore();
+        continue;
+      }
       const isFloor = plat.h > 40;
-      const g = ctx.createLinearGradient(0, plat.y, 0, plat.y + plat.h);
-      g.addColorStop(0, pal.mid);
-      g.addColorStop(0.14, pal.low);
-      g.addColorStop(1, pal.top);
+      const g = this.cachedGradient(`plat:${pal.mid}:${pal.low}:${pal.top}:${plat.y}:${plat.h}`, (c) => {
+        const grad = c.createLinearGradient(0, plat.y, 0, plat.y + plat.h);
+        grad.addColorStop(0, pal.mid);
+        grad.addColorStop(0.14, pal.low);
+        grad.addColorStop(1, pal.top);
+        return grad;
+      });
       ctx.fillStyle = g;
       ctx.fillRect(plat.x, plat.y, plat.w, plat.h);
 
@@ -1417,10 +1483,13 @@ export class Renderer {
       const a = floorSlabs[i];
       const b = floorSlabs[i + 1];
       if (b.x <= a.x + a.w + 10) continue;
-      const g = ctx.createLinearGradient(0, FLOOR_Y, 0, VIEW_H + 120);
-      g.addColorStop(0, this.alpha(pal.top, 0.95));
-      g.addColorStop(0.6, this.alpha(pal.low, 0.9));
-      g.addColorStop(1, this.alpha(pal.glow, 0.22));
+      const g = this.cachedGradient(`gap:${pal.top}:${pal.low}:${pal.glow}`, (c) => {
+        const grad = c.createLinearGradient(0, FLOOR_Y, 0, VIEW_H + 120);
+        grad.addColorStop(0, this.alpha(pal.top, 0.95));
+        grad.addColorStop(0.6, this.alpha(pal.low, 0.9));
+        grad.addColorStop(1, this.alpha(pal.glow, 0.22));
+        return grad;
+      });
       ctx.fillStyle = g;
       ctx.fillRect(a.x + a.w, FLOOR_Y, b.x - (a.x + a.w), VIEW_H + 140 - FLOOR_Y);
     }
@@ -1988,9 +2057,10 @@ export class Renderer {
     const particle = game.arenaTheme?.particle || game.room?.particle;
     if (!particle) return;
     const scale = Number(this.options?.particleScale ?? 1)
+      * Number(this.options?.particleMultiplier ?? 1)
       * (0.55 + (Number(this.options?.qualityBias ?? 55) / 100) * 0.65)
       * (Number(this.options?.renderDistance ?? 100) / 100);
-    const count = Math.max(0, Math.round(52 * scale));
+    const count = Math.max(0, Math.min(260, Math.round(52 * scale)));
     if (!count) return;
     ctx.save();
     for (let i = 0; i < count; i++) {
@@ -2105,7 +2175,7 @@ export class Renderer {
   // ── world objects ────────────────────────────────────────────────────────
   drawPlatforms(ctx, room, pal, t) {
     if (room.biome) {
-      this.drawBiomePlatforms(ctx, room, pal, t);
+      this.drawBiomePlatforms(ctx, room, pal, t, game);
       return;
     }
     if (room.id >= 8 && room.id < 14) {
@@ -3422,31 +3492,220 @@ export class Renderer {
   }
 
   // ── actors ───────────────────────────────────────────────────────────────
+  /** Hair is split into a back layer (behind the face) and a front cap. */
+  drawHair(ctx, layer, { def, color, bob }) {
+    const style = def?.style || 'none';
+    if (style === 'none' || !color) return;
+    ctx.save();
+    ctx.fillStyle = color;
+    if (layer === 'back') {
+      if (style === 'long') {
+        ctx.beginPath();
+        ctx.moveTo(-10, -56 + bob);
+        ctx.quadraticCurveTo(-15, -44 + bob, -12, -26 + bob);
+        ctx.lineTo(-4, -30 + bob);
+        ctx.lineTo(-2, -56 + bob);
+        ctx.closePath();
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(10, -56 + bob);
+        ctx.quadraticCurveTo(15, -44 + bob, 12, -26 + bob);
+        ctx.lineTo(4, -30 + bob);
+        ctx.lineTo(2, -56 + bob);
+        ctx.closePath();
+        ctx.fill();
+      } else if (style === 'braid') {
+        ctx.beginPath();
+        ctx.moveTo(-8, -52 + bob);
+        ctx.quadraticCurveTo(-16, -44 + bob, -14, -30 + bob);
+        ctx.lineTo(-8, -30 + bob);
+        ctx.quadraticCurveTo(-9, -42 + bob, -5, -50 + bob);
+        ctx.closePath();
+        ctx.fill();
+        for (let i = 0; i < 3; i += 1) {
+          ctx.beginPath();
+          ctx.ellipse(-13 + i * 0.4, -28 + i * 4 + bob, 3, 2.6, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      } else if (style === 'wild') {
+        ctx.beginPath();
+        ctx.moveTo(-11, -52 + bob);
+        ctx.lineTo(-17, -58 + bob);
+        ctx.lineTo(-13, -62 + bob);
+        ctx.lineTo(-9, -56 + bob);
+        ctx.lineTo(-4, -65 + bob);
+        ctx.lineTo(0, -57 + bob);
+        ctx.lineTo(5, -66 + bob);
+        ctx.lineTo(8, -56 + bob);
+        ctx.lineTo(13, -62 + bob);
+        ctx.lineTo(16, -57 + bob);
+        ctx.lineTo(11, -51 + bob);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+      return;
+    }
+    if (style === 'short' || style === 'long' || style === 'braid' || style === 'wild') {
+      ctx.beginPath();
+      ctx.moveTo(-10, -50 + bob);
+      ctx.quadraticCurveTo(-11, -61 + bob, 0, -62 + bob);
+      ctx.quadraticCurveTo(11, -61 + bob, 10, -50 + bob);
+      ctx.quadraticCurveTo(6, -56 + bob, 0, -56 + bob);
+      ctx.quadraticCurveTo(-6, -56 + bob, -10, -50 + bob);
+      ctx.closePath();
+      ctx.fill();
+    } else if (style === 'mohawk') {
+      ctx.beginPath();
+      ctx.moveTo(-3, -60 + bob);
+      ctx.lineTo(-8, -72 + bob);
+      ctx.lineTo(-1, -66 + bob);
+      ctx.lineTo(1, -76 + bob);
+      ctx.lineTo(4, -66 + bob);
+      ctx.lineTo(9, -72 + bob);
+      ctx.lineTo(3, -60 + bob);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  /** Scar, war paint, oath tattoo or ash smudge on the chosen face. */
+  drawFaceMark(ctx, mark, { outfit, faceX, faceW, faceTop, faceH }) {
+    if (!mark || mark === 'none') return;
+    ctx.save();
+    if (mark === 'scar') {
+      ctx.strokeStyle = 'rgba(126,62,52,0.85)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(faceX + faceW * 0.3, faceTop + faceH * 0.18);
+      ctx.lineTo(faceX + faceW * 0.72, faceTop + faceH * 0.78);
+      ctx.stroke();
+    } else if (mark === 'paint') {
+      ctx.globalAlpha = 0.75;
+      ctx.fillStyle = outfit;
+      ctx.fillRect(faceX + 1, faceTop + faceH * 0.55, faceW - 2, 2.4);
+      ctx.globalAlpha = 1;
+    } else if (mark === 'tattoo') {
+      ctx.strokeStyle = '#d8c8a0';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(faceX + faceW * 0.6, faceTop + faceH * 0.62);
+      ctx.lineTo(faceX + faceW * 0.68, faceTop + faceH * 0.72);
+      ctx.lineTo(faceX + faceW * 0.58, faceTop + faceH * 0.76);
+      ctx.stroke();
+    } else if (mark === 'ash') {
+      ctx.fillStyle = 'rgba(205,196,186,0.5)';
+      ctx.beginPath();
+      ctx.ellipse(faceX + faceW * 0.5, faceTop + faceH * 0.16, faceW * 0.32, 2.6, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
   drawAlly(ctx, ally, t) {
     if (!ally) return;
     const cx = ally.x + ally.w / 2;
     const baseY = ally.y + ally.h;
     const color = ally.color || '#8ec5fc';
+    const look = ally.appearance || DEFAULT_APPEARANCE;
+    const race = RACES[look.race] || RACES.human;
+    const skin = look.skin || race.skin;
+    const outfit = look.outfit || '#6d2323';
+    const armor = look.armor || 'medieval';
+    const bodyDef = BODIES[look.body] || BODIES.athletic;
+    const faceDef = FACES[look.face] || FACES.oval;
+    const hairDef = HAIRS[look.hair] || HAIRS.short;
+    const hairColor = look.hairColor || '#2b2118';
+    const eyeColor = look.eyes || race.eye || '#ffb060';
+    const facing = ally.facing || 1;
     ctx.save();
     ctx.globalAlpha = ally.downed ? 0.4 : 1;
     ctx.fillStyle = 'rgba(0,0,0,0.35)';
     ctx.beginPath();
     ctx.ellipse(cx, baseY + 2, 20, 6, 0, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = '#1b1a1e';
-    ctx.fillRect(cx - 9, baseY - 30, 18, 30);
-    ctx.fillStyle = color;
-    ctx.fillRect(cx - 11, baseY - 42, 22, 22);
-    ctx.fillStyle = '#0f0e11';
-    ctx.beginPath();
-    ctx.arc(cx, baseY - 47, 8, 0, Math.PI * 2);
+
+    // The ally is drawn from the same appearance data as the player, so a
+    // teammate's face, build and hair are recognisable in the room.
+    ctx.save();
+    ctx.translate(cx, baseY);
+    ctx.scale(facing, 1);
+    const legW = 6 * bodyDef.limb;
+    const legGap = 3 * bodyDef.limb;
+    ctx.fillStyle = armor === 'modern' ? '#2b3038' : armor === 'tribal' ? '#5a422c' : '#2c3138';
+    rr(ctx, -legGap - legW, -18, legW, 18, 3);
     ctx.fill();
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 3;
+    rr(ctx, legGap, -18, legW, 18, 3);
+    ctx.fill();
+    ctx.fillStyle = armor === 'royal' ? '#6b5322' : '#1b1e22';
+    rr(ctx, -legGap - legW - 1, -4, legW + 2, 4, 2);
+    ctx.fill();
+    rr(ctx, legGap - 1, -4, legW + 2, 4, 2);
+    ctx.fill();
+
+    const torsoW = 22 * bodyDef.torso;
+    const bodyFill = ctx.createLinearGradient(-torsoW / 2, -40, torsoW / 2, -16);
+    bodyFill.addColorStop(0, this.shade(outfit, 0.22));
+    bodyFill.addColorStop(1, this.shade(outfit, -0.35));
+    ctx.fillStyle = bodyFill;
+    rr(ctx, -torsoW / 2, -40, torsoW, 24, 5);
+    ctx.fill();
+    const shoulderX = 11 * bodyDef.shoulder;
+    ctx.fillStyle = armor === 'royal' ? '#c9a25c' : armor === 'modern' ? '#46505a' : armor === 'ashen' ? '#4a423a' : armor === 'tribal' ? '#8a6238' : '#98a6b2';
     ctx.beginPath();
-    ctx.moveTo(cx + (ally.facing || 1) * 11, baseY - 34);
-    ctx.lineTo(cx + (ally.facing || 1) * 27, baseY - 46);
+    ctx.ellipse(-shoulderX, -38, 6, 4.4, -0.25, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(shoulderX, -38, 6, 4.4, 0.25, 0, Math.PI * 2);
+    ctx.fill();
+
+    this.drawHair(ctx, 'back', { def: hairDef, color: hairColor, bob: 0 });
+    const faceW = 17 * faceDef.width;
+    const faceH = 16 * faceDef.height;
+    const faceTop = -55 - (faceH - 16) * 0.45;
+    if (race.id === 'elf') {
+      ctx.fillStyle = skin;
+      ctx.beginPath();
+      ctx.moveTo(-8, faceTop + 6);
+      ctx.lineTo(-17, faceTop + 1);
+      ctx.lineTo(-8, faceTop + 12);
+      ctx.moveTo(8, faceTop + 6);
+      ctx.lineTo(17, faceTop + 1);
+      ctx.lineTo(8, faceTop + 12);
+      ctx.fill();
+    } else if (race.id === 'goblin' || race.id === 'orc') {
+      ctx.fillStyle = skin;
+      const reach = race.id === 'goblin' ? 20 : 14;
+      ctx.beginPath();
+      ctx.moveTo(-8, faceTop + 7);
+      ctx.lineTo(-reach, faceTop - 3);
+      ctx.lineTo(-8, faceTop + 12);
+      ctx.moveTo(8, faceTop + 7);
+      ctx.lineTo(reach, faceTop - 3);
+      ctx.lineTo(8, faceTop + 12);
+      ctx.fill();
+    }
+    ctx.fillStyle = skin;
+    rr(ctx, -faceW / 2, faceTop, faceW, faceH, 6 * faceDef.jaw);
+    ctx.fill();
+    const eyeY = faceTop + faceH * 0.45;
+    ctx.fillStyle = eyeColor;
+    ctx.fillRect(1, eyeY, 4.2, 2);
+    ctx.fillStyle = 'rgba(20,16,14,0.55)';
+    ctx.fillRect(-5.6, eyeY, 4.2, 1.3);
+    this.drawHair(ctx, 'front', { def: hairDef, color: hairColor, bob: 0 });
+    if (look.mark && look.mark !== 'none') {
+      this.drawFaceMark(ctx, look.mark, { outfit, faceX: -faceW / 2, faceW, faceTop, faceH });
+    }
+    // weapon arm keeps the party accent colour readable at a glance
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(9, -32);
+    ctx.lineTo(24, -44);
     ctx.stroke();
+    ctx.restore();
     if (ally.downed) {
       ctx.globalAlpha = 1;
       ctx.fillStyle = 'rgba(20,10,14,0.8)';
@@ -3506,6 +3765,12 @@ export class Renderer {
     const eye = race.eye || '#ffb060';
     const armor = look.armor || 'medieval';
     const outfit = look.outfit || '#6d2323';
+    const faceDef = FACES[look.face] || FACES.oval;
+    const bodyDef = BODIES[look.body] || BODIES.athletic;
+    const hairDef = HAIRS[look.hair] || HAIRS.short;
+    const hairColor = look.hairColor || '#2b2118';
+    const eyeColor = look.eyes || eye;
+    const mark = look.mark || 'none';
     const build = p.build || 1;
     ctx.scale(flip * build, build);
     if (p.invuln > 0 && p.dashTimer <= 0 && Math.floor(t * 30) % 2 === 0) ctx.globalAlpha = 0.55;
@@ -3526,17 +3791,19 @@ export class Renderer {
     ctx.fillStyle = capeG;
     ctx.fill();
 
-    // legs
+    // legs — width follows the body build so slim and heavy read differently
     const legColor = armor === 'modern' ? '#2b3038' : armor === 'tribal' ? '#5a422c' : '#2c3138';
+    const legGap = 3 * bodyDef.limb;
+    const legW = 6 * bodyDef.limb;
     ctx.fillStyle = legColor;
-    rr(ctx, -9 + legSwing, -18, 7, 18, 3);
+    rr(ctx, -legGap - legW + legSwing, -18, legW, 18, 3);
     ctx.fill();
-    rr(ctx, 3 - legSwing, -18, 7, 18, 3);
+    rr(ctx, legGap - legSwing, -18, legW, 18, 3);
     ctx.fill();
     ctx.fillStyle = armor === 'royal' ? '#6b5322' : '#1b1e22';
-    rr(ctx, -10 + legSwing, -4, 9, 4, 2);
+    rr(ctx, -legGap - legW - 1 + legSwing, -4, legW + 2, 4, 2);
     ctx.fill();
-    rr(ctx, 2 - legSwing, -4, 9, 4, 2);
+    rr(ctx, legGap - 1 - legSwing, -4, legW + 2, 4, 2);
     ctx.fill();
 
     // body per outfit style
@@ -3563,10 +3830,14 @@ export class Renderer {
       body.addColorStop(1, '#26201c');
     }
     ctx.fillStyle = body;
-    rr(ctx, -12, -40 + bob, 24, 24, 5);
+    const torsoW = 24 * bodyDef.torso;
+    rr(ctx, -torsoW / 2, -40 + bob, torsoW, 24, 5);
     ctx.fill();
 
-    // chest detail
+    // chest detail — drawn in a horizontally scaled space so every armour style
+    // keeps its embroidery while the torso widens or narrows.
+    ctx.save();
+    ctx.scale(bodyDef.torso, 1);
     if (armor === 'medieval') {
       ctx.fillStyle = outfit;
       ctx.beginPath();
@@ -3633,14 +3904,17 @@ export class Renderer {
       ctx.stroke();
     }
 
-    // pauldrons
+    ctx.restore();
+
+    // pauldrons sit on the shoulder line, which the body build moves outwards
     const pauldron = armor === 'royal' ? '#d6b268' : armor === 'tribal' ? '#8a6238' : armor === 'modern' ? '#46505a' : armor === 'ashen' ? '#574d44' : '#8b99a5';
+    const shoulderX = 12 * bodyDef.shoulder;
     ctx.fillStyle = pauldron;
     ctx.beginPath();
-    ctx.ellipse(-12, -38 + bob, 7, 5, -0.25, 0, Math.PI * 2);
+    ctx.ellipse(-shoulderX, -38 + bob, 7 * bodyDef.shoulder, 5, -0.25, 0, Math.PI * 2);
     ctx.fill();
     ctx.beginPath();
-    ctx.ellipse(12, -38 + bob, 7, 5, 0.25, 0, Math.PI * 2);
+    ctx.ellipse(shoulderX, -38 + bob, 7 * bodyDef.shoulder, 5, 0.25, 0, Math.PI * 2);
     ctx.fill();
 
     // head and racial features
@@ -3676,15 +3950,28 @@ export class Renderer {
       ctx.fill();
     }
 
-    // face
+    // hair silhouette behind the head, then the face itself
+    this.drawHair(ctx, 'back', { def: hairDef, color: hairColor, bob });
+    const faceW = 18 * faceDef.width;
+    const faceH = 17 * faceDef.height;
+    const faceX = -faceW / 2;
+    const faceTop = -55 + bob - (faceH - 17) * 0.45;
     ctx.fillStyle = skin;
-    rr(ctx, -9, -55 + bob, 18, 17, 7);
+    rr(ctx, faceX, faceTop, faceW, faceH, 7 * faceDef.jaw);
     ctx.fill();
-    // eyes
-    ctx.fillStyle = eye;
-    ctx.fillRect(1, -47 + bob, 5, 2);
+    // jaw shadow hints at the chosen chin without changing the hitbox
+    ctx.fillStyle = 'rgba(0,0,0,0.13)';
+    rr(ctx, faceX + faceW * 0.18, faceTop + faceH * 0.66, faceW * 0.64, faceH * 0.28, 4 * faceDef.jaw);
+    ctx.fill();
+    // eyes use the chosen iris colour, falling back to the racial eye
+    const eyeY = faceTop + faceH * 0.45;
+    ctx.fillStyle = eyeColor;
+    ctx.fillRect(1, eyeY, 4.6, 2);
     ctx.fillStyle = 'rgba(20,16,14,0.55)';
-    ctx.fillRect(-7, -47 + bob, 5, 1.4);
+    ctx.fillRect(-6.4, eyeY, 4.6, 1.4);
+    // fringe / cap, drawn before headgear so helmets hide it naturally
+    this.drawHair(ctx, 'front', { def: hairDef, color: hairColor, bob });
+    this.drawFaceMark(ctx, mark, { outfit, faceX, faceW, faceTop, faceH });
 
     // tusks / horns / headgear
     if (race.id === 'orc') {
@@ -5496,6 +5783,16 @@ export class Renderer {
     if (game.state === 'dead') {
       ctx.fillStyle = `rgba(40,4,4,${clamp(game.deathTimer * 0.5, 0, 0.55)})`;
       ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+    }
+
+    // Arc IV: Dual-Reality Fracture warning tint during final 1.5s before auto-flip
+    if (!spectate && game.room?.rift && game.state === 'playing') {
+      const remaining = Math.max(0, (game.fractureInterval || 8) - (game.fractureTimer || 0));
+      if (remaining <= 1.5 && !this.options?.reduceFlashing) {
+        const alpha = 0.06 + 0.06 * Math.sin(t * 14);
+        ctx.fillStyle = game.fracturePhase === 0 ? `rgba(125,232,255,${alpha})` : `rgba(255,92,116,${alpha})`;
+        ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+      }
     }
   }
 

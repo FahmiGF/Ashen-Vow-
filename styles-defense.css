@@ -1,0 +1,317 @@
+/* Ashen Vow v0.48.0 — Scrollable Defense Tower Dock & Responsive Drawer */
+:root {
+  --defense-drawer-offset: 0px;
+}
+
+.defense-drawer-open {
+  --defense-drawer-offset: 0px;
+}
+
+.defense-dock {
+  position: absolute;
+  left: 10px;
+  top: 72px;
+  bottom: 94px;
+  width: 204px;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid rgba(224, 177, 105, 0.22);
+  background: linear-gradient(180deg, rgba(10, 13, 11, 0.9), rgba(6, 8, 7, 0.94));
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.48);
+  pointer-events: auto;
+  z-index: 26;
+  overflow: hidden;
+  border-radius: 6px;
+}
+
+.defense-dock-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 8px;
+  border-bottom: 1px solid rgba(224, 177, 105, 0.14);
+  background: rgba(16, 19, 15, 0.95);
+}
+
+.defense-dock-title {
+  color: #e9d6ae;
+  font: 700 8px var(--font-display, sans-serif);
+  letter-spacing: 0.14em;
+}
+
+.defense-dock-paging {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.defense-dock-page-btn {
+  padding: 2px 5px;
+  border: 1px solid rgba(224, 177, 105, 0.24);
+  background: rgba(24, 21, 16, 0.9);
+  color: #d7c39a;
+  font: 700 7px var(--font-display, sans-serif);
+  cursor: pointer;
+  border-radius: 3px;
+}
+
+.defense-dock-page-btn:hover {
+  border-color: rgba(239, 199, 129, 0.72);
+  color: #fff0cb;
+}
+
+.defense-dock-toggle {
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 7px 11px;
+  border: 1px solid rgba(239, 199, 129, 0.45);
+  background: linear-gradient(160deg, rgba(46, 36, 23, 0.96), rgba(14, 13, 10, 0.98));
+  color: #f4e2bd;
+  font: 700 8px var(--font-display, sans-serif);
+  letter-spacing: 0.12em;
+  cursor: pointer;
+  border-radius: 6px;
+}
+
+.defense-dock-body {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.defense-dock-tabs {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 3px;
+  padding: 5px;
+  background: rgba(11, 13, 11, 0.96);
+  border-bottom: 1px solid rgba(224, 177, 105, 0.14);
+}
+
+.defense-dock-tab {
+  padding: 4px 3px;
+  border: 1px solid rgba(224, 177, 105, 0.15);
+  background: rgba(21, 22, 18, 0.88);
+  color: #9e8f76;
+  font: 700 7px var(--font-display, sans-serif);
+  letter-spacing: 0.06em;
+  text-align: center;
+  cursor: pointer;
+  border-radius: 3px;
+  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+}
+
+.defense-dock-tab:hover,
+.defense-dock-tab.active {
+  border-color: rgba(239, 199, 129, 0.65);
+  background: rgba(74, 55, 31, 0.72);
+  color: #f7e6c4;
+}
+
+.defense-dock-scroll {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  touch-action: pan-y;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 5px 10px;
+}
+
+.defense-dock-scroll::-webkit-scrollbar {
+  width: 5px;
+}
+
+.defense-dock-scroll::-webkit-scrollbar-thumb {
+  background: rgba(224, 177, 105, 0.34);
+  border-radius: 3px;
+}
+
+.defense-dock-scroll.fade-top {
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 14px, #000 100%);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 14px, #000 100%);
+}
+
+.defense-dock-scroll.fade-bottom {
+  -webkit-mask-image: linear-gradient(to bottom, #000 0, #000 calc(100% - 14px), transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 0, #000 calc(100% - 14px), transparent 100%);
+}
+
+.defense-dock-scroll.fade-top.fade-bottom {
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 14px, #000 calc(100% - 14px), transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 14px, #000 calc(100% - 14px), transparent 100%);
+}
+
+.defense-dock-card {
+  position: relative;
+  display: grid;
+  grid-template-columns: 28px 1fr auto;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 6px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: linear-gradient(155deg, rgba(24, 24, 20, 0.94), rgba(11, 12, 10, 0.95));
+  color: #dfd0b6;
+  text-align: left;
+  cursor: pointer;
+  border-radius: 4px;
+  transition: border-color 0.14s ease, background 0.14s ease, opacity 0.14s ease;
+}
+
+.defense-dock-card:hover {
+  border-color: rgba(239, 199, 129, 0.56);
+}
+
+.defense-dock-card.active,
+.defense-dock-card.is-selected {
+  border-color: rgba(245, 208, 134, 0.85);
+  background: linear-gradient(155deg, rgba(78, 57, 30, 0.88), rgba(29, 22, 14, 0.95));
+  box-shadow: inset 0 0 0 1px rgba(255, 224, 150, 0.22);
+}
+
+.defense-dock-card.is-unaffordable,
+.defense-dock-card.disabled {
+  opacity: 0.46;
+}
+
+.defense-dock-card .dd-thumb {
+  width: 28px;
+  height: 28px;
+  border-radius: 4px;
+  display: block;
+  object-fit: cover;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.defense-dock-card .dd-meta {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.defense-dock-card .dd-name {
+  font: 700 8px var(--font-display, sans-serif);
+  color: #f4e6ca;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.defense-dock-card .dd-role {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 7px;
+  color: #9ba88f;
+  white-space: nowrap;
+}
+
+.defense-dock-card .dd-role-icon {
+  color: var(--tower-color, #d6b16f);
+}
+
+.defense-dock-card .dd-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+}
+
+.defense-dock-card .dd-cost {
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: rgba(255, 209, 102, 0.14);
+  color: #ffd166;
+  font: 700 7px var(--font-display, sans-serif);
+}
+
+.defense-dock-card.is-unaffordable .dd-cost {
+  color: #e07c70;
+  background: rgba(224, 124, 112, 0.14);
+}
+
+.defense-dock-card .dd-hotkey {
+  font: 700 6px monospace;
+  color: #8b7d65;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  padding: 0 3px;
+  border-radius: 2px;
+}
+
+.defense-dock-ghost {
+  display: none;
+  padding: 4px 8px;
+  border-top: 1px solid rgba(224, 177, 105, 0.14);
+  background: rgba(18, 22, 17, 0.96);
+  color: #a9caa3;
+  font-size: 7px;
+  letter-spacing: 0.05em;
+}
+
+.defense-dock-ghost.is-armed {
+  display: block;
+}
+
+.wd-battle:has(.defense-dock) .wd-selection {
+  left: 222px;
+}
+
+/* Mobile 390x844 collapsible bottom-right drawer */
+@media (max-width: 700px) {
+  .defense-drawer-open {
+    --defense-drawer-offset: -264px;
+  }
+
+  .defense-dock {
+    left: auto;
+    right: 8px;
+    top: auto;
+    bottom: 8px;
+    width: min(312px, calc(100vw - 16px));
+    height: min(212px, calc(100% - 16px));
+    max-height: calc(100% - 16px);
+    background: rgba(8, 10, 9, 0.96);
+  }
+
+  .defense-dock:not(.is-open) {
+    width: auto;
+    height: auto;
+    max-height: 36px;
+    border: none;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  .defense-dock-toggle {
+    display: flex;
+  }
+
+  .defense-dock.is-open .defense-dock-toggle {
+    border-radius: 6px 6px 0 0;
+    border-bottom: none;
+  }
+
+  .defense-dock:not(.is-open) .defense-dock-header,
+  .defense-dock:not(.is-open) .defense-dock-body {
+    display: none;
+  }
+
+  .defense-dock-scroll {
+    flex: 1;
+    min-height: 0;
+    max-height: none;
+  }
+}

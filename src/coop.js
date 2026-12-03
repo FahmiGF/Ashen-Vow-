@@ -7,7 +7,7 @@
 // interpolation, revival rules, rate limits and fair loot allocation. Combat
 // remains authoritative in src/core.js on the host.
 
-export const COOP_VERSION = '0.7.0';
+export const COOP_VERSION = '0.8.0';
 export const COOP_MAX_PLAYERS = 4;
 export const COOP_TICK_HZ = 20;
 export const COOP_INTEREST_RADIUS = 900;
@@ -192,6 +192,57 @@ export function sanitizePlayerName(name) {
   return clean || 'Penjaga Tanpa Nama';
 }
 
+// Appearance travels with the lobby so every peer can draw the same guard.
+// Ids are validated against this whitelist (mirroring src/core.js) and colours
+// must be plain #rrggbb; anything else falls back instead of reaching the canvas.
+export const COOP_LOOK_IDS = {
+  race: ['human', 'elf', 'goblin', 'orc', 'devil'],
+  armor: ['medieval', 'modern', 'tribal', 'royal', 'ashen'],
+  face: ['oval', 'round', 'square', 'long', 'sharp'],
+  body: ['slim', 'athletic', 'broad', 'heavy'],
+  hair: ['bald', 'short', 'long', 'braid', 'mohawk', 'wild'],
+  mark: ['none', 'scar', 'paint', 'tattoo', 'ash'],
+};
+
+export const COOP_DEFAULT_LOOK = {
+  race: 'human',
+  armor: 'medieval',
+  skin: '#c98f6a',
+  outfit: '#6d2323',
+  face: 'oval',
+  body: 'athletic',
+  hair: 'short',
+  hairColor: '#2b2118',
+  eyes: '#ffb060',
+  mark: 'none',
+};
+
+const LOOK_COLOR_FIELDS = ['skin', 'outfit', 'hairColor', 'eyes'];
+
+/** Clamp a peer-supplied look to the shipped tables. Never throws. */
+export function sanitizeCoopLook(raw, fallback = COOP_DEFAULT_LOOK) {
+  const source = raw && typeof raw === 'object' ? raw : {};
+  const base = fallback && typeof fallback === 'object' ? fallback : COOP_DEFAULT_LOOK;
+  const look = {};
+  for (const [field, ids] of Object.entries(COOP_LOOK_IDS)) {
+    look[field] = ids.includes(source[field]) ? source[field] : (ids.includes(base[field]) ? base[field] : COOP_DEFAULT_LOOK[field]);
+  }
+  for (const field of LOOK_COLOR_FIELDS) {
+    const value = source[field];
+    look[field] = typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value)
+      ? value.toLowerCase()
+      : (typeof base[field] === 'string' && /^#[0-9a-f]{6}$/i.test(base[field]) ? base[field] : COOP_DEFAULT_LOOK[field]);
+  }
+  return look;
+}
+
+/** Two looks are equal when every field matches; used to skip redundant lobby sends. */
+export function sameLook(a, b) {
+  const left = sanitizeCoopLook(a);
+  const right = sanitizeCoopLook(b);
+  return Object.keys(left).every((key) => left[key] === right[key]);
+}
+
 export function createLobby(options = {}) {
   const seed = Math.abs(Math.floor(Number(options.seed) || Date.now())) || 1;
   const modeId = COOP_MODE_BY_ID[options.modeId] ? options.modeId : 'labyrinth';
@@ -199,6 +250,7 @@ export function createLobby(options = {}) {
     id: options.hostId || 'p1',
     name: sanitizePlayerName(options.hostName || 'Warden'),
     classId: options.classId || 'sera',
+    appearance: sanitizeCoopLook(options.appearance),
     leader: true,
     ready: true,
     host: true,
@@ -241,6 +293,7 @@ export function joinLobby(lobby, options = {}) {
     id,
     name: sanitizePlayerName(options.name || `Penjaga ${id.slice(1)}`),
     classId: options.classId || 'sera',
+    appearance: sanitizeCoopLook(options.appearance),
     leader: false,
     ready: false,
     host: false,
@@ -510,12 +563,18 @@ export function interpolateSnapshots(a, b, alpha) {
     return { ...other, x: lerp(enemy.x, other.x), y: lerp(enemy.y, other.y) };
   });
   for (const enemy of enemyMap.values()) enemies.push(enemy);
-  const p = (a.players || [])[0];
-  const q = (b.players || [])[0];
-  const player = p && q ? { ...q, x: lerp(p.x, q.x), y: lerp(p.y, q.y) } : q || p;
+  // Every player is interpolated, not just the first one: a guest that joins
+  // second would otherwise see the host glide and every teammate teleport.
+  const nextPlayers = new Map((b.players || []).map((player) => [player.slot ?? player.id, player]));
+  const players = (a.players || []).map((player) => {
+    const other = nextPlayers.get(player.slot ?? player.id) || player;
+    nextPlayers.delete(player.slot ?? player.id);
+    return { ...other, x: lerp(player.x, other.x), y: lerp(player.y, other.y) };
+  });
+  for (const player of nextPlayers.values()) players.push(player);
   return {
     t: b.t,
-    players: player ? [player] : [],
+    players,
     enemies,
     boss: b.boss || a.boss,
     projectiles: b.projectiles || [],
@@ -798,9 +857,42 @@ export function createWebSocketTransport(url, options = {}) {
   };
 }
 
-export function coopSocketUrl(origin, roomCode, protocol = 'ws') {
-  const base = String(origin || 'http://127.0.0.1:4300').replace(/^http/, protocol).replace(/\/$/, '');
-  return `${base}/ws?room=${encodeURIComponent(String(roomCode || 'LOBBY').toUpperCase())}`;
+/**
+ * Accepts an origin (`http://host:4300`), a bare host (`192.168.1.7:4300`), a
+ * websocket URL, or a page URL and returns a canonical http(s) origin. Returns
+ * an empty string for anything that is not http/https/ws/wss.
+ */
+export function normalizeRelay(value, fallback = 'http://127.0.0.1:4300') {
+  const raw = String(value == null ? '' : value).trim();
+  const candidate = raw || String(fallback || '').trim();
+  if (!candidate) return '';
+  const withScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(candidate) ? candidate : `http://${candidate}`;
+  let url;
+  try {
+    url = new URL(withScheme);
+  } catch {
+    return '';
+  }
+  const protocol = url.protocol.toLowerCase();
+  if (protocol !== 'http:' && protocol !== 'https:' && protocol !== 'ws:' && protocol !== 'wss:') return '';
+  if (!url.hostname) return '';
+  const httpProtocol = protocol === 'https:' || protocol === 'wss:' ? 'https:' : 'http:';
+  return `${httpProtocol}//${url.host}`;
+}
+
+/** The relay a browser session should default to, derived from the page URL. */
+export function coopRelayFromLocation(href, fallback = 'http://127.0.0.1:4300') {
+  const text = String(href || '');
+  if (!/^https?:\/\//i.test(text)) return fallback;
+  const normalized = normalizeRelay(text, fallback);
+  return normalized || fallback;
+}
+
+export function coopSocketUrl(relay, roomCode, protocol = 'ws') {
+  const base = normalizeRelay(relay);
+  if (!base) return '';
+  const prefix = protocol === 'wss' || base.startsWith('https') ? 'wss' : 'ws';
+  return `${base.replace(/^https?/, prefix)}/ws?room=${encodeURIComponent(String(roomCode || 'LOBBY').toUpperCase())}`;
 }
 
 /** Thin client wrapper: sends inputs at a fixed cadence, exposes latest state. */
@@ -861,4 +953,38 @@ export class CoopClient {
   sample(nowMs = this.clock()) {
     return this.interpolator.sample(nowMs);
   }
+}
+
+// ── Godot 4.7 ENet Dedicated/Listen-Host Integration ───────────────────────
+export const GODOT_MULTIPLAYER_CONFIG = Object.freeze({
+  engine: 'Godot 4.7',
+  transport: 'ENetMultiplayerPeer',
+  defaultPort: 7000,
+  maxPlayers: COOP_MAX_PLAYERS,
+  protocolVersion: 'v0.50.0',
+  projectDir: 'godot',
+  mainScene: 'res://scenes/lobby.tscn',
+  worldScene: 'res://scenes/world.tscn',
+  playerScene: 'res://scenes/player.tscn',
+  autoload: 'NetworkManager',
+  headlessHostCmd: 'godot --headless --path godot -- --server --port=7000',
+  listenClientCmd: 'godot --path godot',
+});
+
+export function godotHostInfo(options = {}) {
+  const host = String(options.host || '127.0.0.1').trim() || '127.0.0.1';
+  const rawPort = Number(options.port);
+  const port = Number.isInteger(rawPort) && rawPort >= 1024 && rawPort <= 65535
+    ? rawPort
+    : GODOT_MULTIPLAYER_CONFIG.defaultPort;
+  const maxPlayers = Math.max(1, Math.min(COOP_MAX_PLAYERS, Math.round(Number(options.maxPlayers) || GODOT_MULTIPLAYER_CONFIG.maxPlayers)));
+  return {
+    ...GODOT_MULTIPLAYER_CONFIG,
+    host,
+    port,
+    maxPlayers,
+    enetAddress: `${host}:${port}`,
+    wsRelayPath: '/ws',
+    headlessHostCmd: `godot --headless --path godot -- --server --port=${port}`,
+  };
 }

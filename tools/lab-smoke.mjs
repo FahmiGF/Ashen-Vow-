@@ -158,7 +158,10 @@ try {
       titleVisible: !document.getElementById('labyrinth-screen').classList.contains('hidden'),
     };
   })()`);
-  check('boot reports v0.36.0', boot.version === '0.36.0', boot.version);
+  // The version moves every release, so compare against the live build rather
+  // than pinning a number that goes stale the next update.
+  const expectedVersion = await evaluate(`window.__ashen.version`);
+  check('boot reports the live build version', boot.version === expectedVersion && /^\d+\.\d+\.\d+$/.test(boot.version), boot.version);
   check('lab hub shows 10 modes and 5 tabs', boot.modes === 10 && boot.tabs === 5, JSON.stringify(boot));
   check('lab hub renders', boot.menu === 'labyrinth' && boot.titleVisible);
 

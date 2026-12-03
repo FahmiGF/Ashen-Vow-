@@ -66,6 +66,7 @@ export class GLTFAsset {
     }
     this.dataView = new DataView(this.bytes.buffer, this.bytes.byteOffset, this.bytes.byteLength);
     this._accessors = new Map();
+    this._floatAccessors = new Map();
   }
 
   get json2_() {
@@ -103,8 +104,43 @@ export class GLTFAsset {
       min: accessor.min || null,
       max: accessor.max || null,
       normalized: Boolean(accessor.normalized),
+      extras: accessor.extras || null,
     };
     this._accessors.set(index, result);
+    return result;
+  }
+
+  readFloatAccessor(index) {
+    if (this._floatAccessors.has(index)) return this._floatAccessors.get(index);
+    const raw = this.readAccessor(index);
+    const deq = raw.extras?.dequantize || null;
+    if (raw.data instanceof Float32Array && !deq) {
+      this._floatAccessors.set(index, raw);
+      return raw;
+    }
+    const { data, count, components, componentType, normalized } = raw;
+    const out = new Float32Array(data.length);
+    const scaleFor = () => {
+      if (componentType === 5120) return 1 / 127;
+      if (componentType === 5121) return 1 / 255;
+      if (componentType === 5122) return 1 / 32767;
+      if (componentType === 5123) return 1 / 65535;
+      return 1;
+    };
+    const normFactor = normalized ? scaleFor() : 1;
+    const clampSigned = normalized && (componentType === 5120 || componentType === 5122);
+    for (let i = 0; i < count; i += 1) {
+      for (let c = 0; c < components; c += 1) {
+        let v = data[i * components + c] * normFactor;
+        if (clampSigned && v < -1) v = -1;
+        if (deq) {
+          v = (deq.min?.[c] || 0) + v * (deq.scale?.[c] ?? 1);
+        }
+        out[i * components + c] = v;
+      }
+    }
+    const result = { ...raw, data: out, componentType: 5126, normalized: false };
+    this._floatAccessors.set(index, result);
     return result;
   }
 
@@ -120,15 +156,16 @@ export class GLTFAsset {
       name: mesh.name || `mesh_${index}`,
       primitives: (mesh.primitives || []).map((primitive, i) => {
         const attributes = primitive.attributes || {};
-        const read = (key) => (attributes[key] !== undefined ? this.readAccessor(attributes[key]).data : null);
+        const readFloat = (key) => (attributes[key] !== undefined ? this.readFloatAccessor(attributes[key]).data : null);
+        const readRaw = (key) => (attributes[key] !== undefined ? this.readAccessor(attributes[key]).data : null);
         return {
           index: i,
-          positions: read('POSITION'),
-          normals: read('NORMAL'),
-          uvs: read('TEXCOORD_0'),
-          joints: read('JOINTS_0'),
-          weights: read('WEIGHTS_0'),
-          colors: read('COLOR_0'),
+          positions: readFloat('POSITION'),
+          normals: readFloat('NORMAL'),
+          uvs: readFloat('TEXCOORD_0'),
+          joints: readRaw('JOINTS_0'),
+          weights: readFloat('WEIGHTS_0'),
+          colors: readFloat('COLOR_0'),
           indices: primitive.indices !== undefined ? this.readAccessor(primitive.indices).data : null,
           material: primitive.material ?? -1,
           mode: primitive.mode ?? 4,
@@ -138,11 +175,15 @@ export class GLTFAsset {
     };
   }
 
-  // ── Materials ───────────────────────────────────────────────────────────
+  // ── Materials & Textures ────────────────────────────────────────────────
   getMaterials() {
     return (this.json.materials || []).map((material) => {
       const pbr = material.pbrMetallicRoughness || {};
       const base = pbr.baseColorFactor || [1, 1, 1, 1];
+      const baseColorTexture = pbr.baseColorTexture?.index ?? null;
+      const metallicRoughnessTexture = pbr.metallicRoughnessTexture?.index ?? null;
+      const occlusionTexture = material.occlusionTexture?.index ?? null;
+      const emissiveTexture = material.emissiveTexture?.index ?? null;
       return {
         name: material.name || 'material',
         baseColor: base.slice(0, 4),
@@ -151,6 +192,49 @@ export class GLTFAsset {
         emissive: (material.emissiveFactor || [0, 0, 0]).slice(0, 3),
         doubleSided: Boolean(material.doubleSided),
         alphaMode: material.alphaMode || 'OPAQUE',
+        baseColorTexture,
+        metallicRoughnessTexture,
+        occlusionTexture,
+        emissiveTexture,
+        ormPacked: occlusionTexture !== null && occlusionTexture === metallicRoughnessTexture,
+      };
+    });
+  }
+
+  getImages() {
+    return (this.json.images || []).map((image, index) => {
+      let bytes = null;
+      if (image.bufferView !== undefined && this.bin) {
+        const view = this.json.bufferViews?.[image.bufferView];
+        if (view) {
+          const start = view.byteOffset || 0;
+          bytes = this.bin.subarray(start, start + view.byteLength);
+        }
+      }
+      return {
+        index,
+        name: image.name || `image_${index}`,
+        mimeType: image.mimeType || 'image/webp',
+        uri: image.uri || null,
+        bytes,
+        extras: image.extras || null,
+      };
+    });
+  }
+
+  getTextures() {
+    const images = this.getImages();
+    return (this.json.textures || []).map((texture, index) => {
+      const source = texture.extensions?.EXT_texture_webp?.source
+        ?? texture.extensions?.KHR_texture_basisu?.source
+        ?? texture.source
+        ?? null;
+      return {
+        index,
+        source,
+        image: source !== null ? images[source] || null : null,
+        sampler: texture.sampler ?? null,
+        extensions: texture.extensions ? Object.keys(texture.extensions) : [],
       };
     });
   }
@@ -189,8 +273,8 @@ export class GLTFAsset {
       name: animation.name || `clip_${index}`,
       channels: (animation.channels || []).map((channel) => {
         const sampler = animation.samplers[channel.sampler];
-        const input = this.readAccessor(sampler.input);
-        const output = this.readAccessor(sampler.output);
+        const input = this.readFloatAccessor(sampler.input);
+        const output = this.readFloatAccessor(sampler.output);
         return {
           node: channel.target.node,
           path: channel.target.path,
@@ -205,7 +289,7 @@ export class GLTFAsset {
         0,
         ...(animation.channels || []).map((channel) => {
           const input = animation.samplers[channel.sampler].input;
-          const acc = this.readAccessor(input);
+          const acc = this.readFloatAccessor(input);
           return acc.count ? acc.data[acc.count - 1] : 0;
         }),
       ),
@@ -251,6 +335,28 @@ export class GLTFAsset {
       lods: this.lodNodes().length,
       collisionMeshes: this.collisionNodes().length,
       hasUVs: this.hasUVs(),
+      images: (this.json.images || []).length,
+      textures: (this.json.textures || []).length,
+      bytes: this.bytes.byteLength,
+    };
+  }
+
+  compressionInfo() {
+    const accessors = this.json.accessors || [];
+    const quantizedAccessors = accessors.filter((acc) => acc.normalized || acc.extras?.dequantize).length;
+    const materials = this.getMaterials();
+    const images = this.getImages();
+    return {
+      extensionsUsed: (this.json.extensionsUsed || []).slice(),
+      quantizedAccessors,
+      totalAccessors: accessors.length,
+      images: images.map((img) => ({
+        name: img.name,
+        mimeType: img.mimeType,
+        bytes: img.bytes ? img.bytes.byteLength : 0,
+      })),
+      ormPackedMaterials: materials.filter((mat) => mat.ormPacked).length,
+      optimization: this.json.asset?.extras?.optimization || null,
       bytes: this.bytes.byteLength,
     };
   }

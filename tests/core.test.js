@@ -1063,7 +1063,14 @@ test('setAppearance sanitizes custom races, armor, and colors', () => {
     skin: '#123456',
     outfit: '#abcdef',
   });
-  assert.deepEqual(look, { race: 'elf', armor: 'royal', skin: '#123456', outfit: '#abcdef' });
+  assert.equal(look.race, 'elf');
+  assert.equal(look.armor, 'royal');
+  assert.equal(look.skin, '#123456');
+  assert.equal(look.outfit, '#abcdef');
+  // Face, build and hair fall back to the shipped defaults when omitted.
+  assert.equal(look.face, DEFAULT_APPEARANCE.face);
+  assert.equal(look.body, DEFAULT_APPEARANCE.body);
+  assert.equal(look.hair, DEFAULT_APPEARANCE.hair);
   assert.deepEqual(g.player.appearance, look);
 
   const fallback = g.setAppearance({ race: 'dragon', armor: 'spacesuit', skin: 'red', outfit: null });
@@ -1072,6 +1079,44 @@ test('setAppearance sanitizes custom races, armor, and colors', () => {
   assert.equal(fallback.skin, RACES.human.skin);
   assert.equal(fallback.outfit, OUTFITS.medieval.color);
   assert.deepEqual(g.player.appearance, fallback);
+});
+
+test('face, body, hair, iris and mark customization is sanitized and applied', () => {
+  const g = fresh();
+  const look = g.setAppearance({
+    race: 'orc',
+    armor: 'tribal',
+    skin: '#7f8f5c',
+    outfit: '#8a3b2e',
+    face: 'square',
+    body: 'heavy',
+    hair: 'mohawk',
+    hairColor: '#d9d4c8',
+    eyes: '#ff7a7a',
+    mark: 'paint',
+  });
+  assert.equal(look.face, 'square');
+  assert.equal(look.body, 'heavy');
+  assert.equal(look.hair, 'mohawk');
+  assert.equal(look.hairColor, '#d9d4c8');
+  assert.equal(look.eyes, '#ff7a7a');
+  assert.equal(look.mark, 'paint');
+  assert.deepEqual(g.player.appearance, look);
+
+  const junk = g.setAppearance({
+    face: 'triangle',
+    body: 'blob',
+    hair: 'spaghetti',
+    hairColor: 'purple',
+    eyes: '#GGGGGG',
+    mark: 'laser',
+  });
+  assert.equal(junk.face, DEFAULT_APPEARANCE.face);
+  assert.equal(junk.body, DEFAULT_APPEARANCE.body);
+  assert.equal(junk.hair, DEFAULT_APPEARANCE.hair);
+  assert.equal(junk.hairColor, DEFAULT_APPEARANCE.hairColor);
+  assert.equal(junk.eyes, RACES.human.eye);
+  assert.equal(junk.mark, DEFAULT_APPEARANCE.mark);
 });
 
 test('character movement uses the speed multiplier without changing the hitbox', () => {
@@ -1315,7 +1360,7 @@ test('tonic, smoke, and whetstone apply their consumable effects', () => {
 });
 
 test('the Warung Abu catalogue includes sigils, rituals, and the expanded consumables', () => {
-  assert.equal(SHOP_ITEMS.length, 25);
+  assert.equal(SHOP_ITEMS.length, 29);
   for (const type of ['weapon', 'sigil', 'ritual', 'consumable', 'ammo', 'flask']) {
     assert.ok(SHOP_ITEMS.some((item) => item.type === type), `catalogue is missing ${type}`);
   }

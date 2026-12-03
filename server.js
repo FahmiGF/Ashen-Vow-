@@ -1,17 +1,21 @@
 import { createServer } from 'node:http';
-import { readFile, stat } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { readdir, readFile, stat } from 'node:fs/promises';
 import { gzipSync } from 'node:zlib';
 import { extname, join, normalize, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
-import { GAME_VERSION } from './src/updates.js';
+import { GAME_VERSION } from './src/version.js';
+import { godotHostInfo } from './src/coop.js';
 import { createAdminService } from './src/admin_server.js';
 
 const ROOT = fileURLToPath(new URL('.', import.meta.url));
 const PORT = Number(process.env.PORT) || 4300;
-// Loopback by default. Set HOST=0.0.0.0 to let other machines on the LAN join
-// a co-op session; the WebSocket relay below is the only public surface.
-const HOST = process.env.HOST || '127.0.0.1';
+// Loopback by default so a local session never exposes the admin panel by
+// accident. `npm run host` (or HOST=0.0.0.0) binds every interface so other
+// machines can join the co-op relay; a hosted deployment normally sets HOST.
+const CLI_ARGS = process.argv.slice(2);
+const HOST = process.env.HOST || (CLI_ARGS.includes('--host') || CLI_ARGS.includes('--lan') ? '0.0.0.0' : '127.0.0.1');
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -23,6 +27,10 @@ const MIME = {
   '.svg': 'image/svg+xml',
   '.ico': 'image/x-icon',
   '.woff2': 'font/woff2',
+  '.mp3': 'audio/mpeg',
+  '.ogg': 'audio/ogg',
+  '.wav': 'audio/wav',
+  '.m4a': 'audio/mp4',
 };
 
 // Small asset cache: avoids re-reading and re-compressing unchanged files on
@@ -132,9 +140,76 @@ function jsonResponse(res, status, value) {
   res.end(body);
 }
 
+async function listTrailerBakedShots() {
+  const dir = join(ROOT, 'assets', 'voice', 'trailer');
+  if (!existsSync(dir)) return [];
+  try {
+    const entries = await readdir(dir, { withFileTypes: true });
+    return entries
+      .filter((entry) => entry.isFile() && /\.(mp3|ogg|wav|m4a)$/i.test(entry.name))
+      .map((entry) => entry.name.replace(/\.(mp3|ogg|wav|m4a)$/i, ''));
+  } catch {
+    return [];
+  }
+}
+
+// Public, read-only relay status. Static-hosted clients use it to check that
+// the relay they were given is alive before asking a room code from a human.
+async function handleCoopStatus(req, res, url) {
+  if (url.pathname !== '/api/coop') return false;
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
+  if (req.method === 'OPTIONS') {
+    res.writeHead(204);
+    res.end();
+    return true;
+  }
+  if (req.method !== 'GET') {
+    jsonResponse(res, 405, { error: 'method-not-allowed' });
+    return true;
+  }
+  const players = [...rooms.values()].reduce((sum, room) => sum + room.sockets.size, 0);
+  const maintenance = !!admin.state?.settings?.maintenance || admin.state?.settings?.matchmakingOpen === false;
+  jsonResponse(res, 200, {
+    enabled: !maintenance,
+    wsPath: '/ws',
+    version: GAME_VERSION,
+    rooms: rooms.size,
+    players,
+    maxPlayers: MAX_PLAYERS,
+    heartbeatSeconds: SOCKET_IDLE_TIMEOUT / 1000,
+  });
+  return true;
+}
+
+async function handleGodotStatus(req, res, url) {
+  if (url.pathname !== '/api/godot') return false;
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
+  if (req.method === 'OPTIONS') {
+    res.writeHead(204);
+    res.end();
+    return true;
+  }
+  if (req.method !== 'GET') {
+    jsonResponse(res, 405, { error: 'method-not-allowed' });
+    return true;
+  }
+  const hostHeader = String(req.headers.host || '127.0.0.1').split(':')[0] || '127.0.0.1';
+  const portParam = Number(url.searchParams.get('port'));
+  const info = godotHostInfo({ host: hostHeader, port: portParam || 7000 });
+  jsonResponse(res, 200, {
+    ...info,
+    version: GAME_VERSION,
+    wsRelay: '/api/coop',
+  });
+  return true;
+}
+
 async function handleVoice(req, res, url) {
   if (url.pathname !== '/api/voice') return false;
   if (req.method === 'GET') {
+    const trailerBaked = await listTrailerBakedShots();
     jsonResponse(res, 200, {
       configured: voiceConfigured(),
       provider: 'elevenlabs',
@@ -142,6 +217,7 @@ async function handleVoice(req, res, url) {
       maxChars: VOICE_MAX_CHARS,
       cast: Object.keys(VOICE_CAST_IDS),
       cached: voiceCache.size,
+      trailerBaked,
     });
     return true;
   }
@@ -235,6 +311,8 @@ const server = createServer(async (req, res) => {
       return;
     }
     const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
+    if (await handleCoopStatus(req, res, url)) return;
+    if (await handleGodotStatus(req, res, url)) return;
     if (await handleVoice(req, res, url)) return;
     if (await admin.handle(req, res, url, ip)) return;
     const target = normalize(join(ROOT, pathname));
@@ -278,6 +356,9 @@ const server = createServer(async (req, res) => {
 const MAX_PLAYERS = 4;
 const MAX_MESSAGE = 24 * 1024;
 const MAX_MESSAGES_PER_SECOND = 90;
+// A socket that sends nothing for this long is dropped. The browser client
+// pings every 15 s, so this only catches phones that vanished without closing.
+const SOCKET_IDLE_TIMEOUT = 45000;
 const rooms = new Map();
 const metaBySocket = new WeakMap();
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
@@ -347,6 +428,10 @@ function cleanupSocket(socket) {
   if (room.host === socket) {
     const next = room.sockets.values().next().value;
     room.host = next;
+    // The relay tags every forwarded envelope with `_role`; promote the new
+    // host's socket too, otherwise it keeps relaying as a guest.
+    const nextMeta = metaBySocket.get(next);
+    if (nextMeta) nextMeta.role = 'host';
     wsSend(next, { type: 'server_host', room: meta.room, players: room.sockets.size });
   }
   broadcast(meta.room, left);
@@ -526,7 +611,25 @@ server.on('upgrade', (req, socket) => {
   socket.on('error', () => cleanupSocket(socket));
 });
 
+// ── idle socket sweep ─────────────────────────────────────────────────────
+setInterval(() => {
+  const now = Date.now();
+  for (const room of [...rooms.values()]) {
+    for (const socket of [...room.sockets]) {
+      const meta = metaBySocket.get(socket);
+      if (!meta || now - meta.lastSeen <= SOCKET_IDLE_TIMEOUT) continue;
+      try {
+        socket.destroy();
+      } catch {
+        /* already gone */
+      }
+      cleanupSocket(socket);
+    }
+  }
+}, 15000).unref?.();
+
 server.listen(PORT, HOST, () => {
   const where = HOST === '127.0.0.1' ? `http://127.0.0.1:${PORT}` : `http://${HOST}:${PORT}`;
   console.log(`Ashen Vow v${GAME_VERSION} running at ${where} (co-op relay: /ws)`);
+  if (HOST === '0.0.0.0') console.log('Co-op relay terbuka untuk mesin lain di jaringan ini. Bagikan alamat IP lokal + room code.');
 });

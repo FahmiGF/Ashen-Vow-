@@ -7,9 +7,11 @@
 // Run: node tools/export-glb.mjs
 // Everything is generated from code, so there are no binary source assets in git
 // history and the runtime still has zero dependencies.
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { join, dirname } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseGLB } from '../src/glb.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT_DIR = join(ROOT, 'assets', '3d');
@@ -869,6 +871,16 @@ function createPacker() {
     return json.accessors.length - 1;
   }
 
+  function addRawBytes(bytes) {
+    align();
+    const buf = Buffer.from(bytes);
+    const view = { buffer: 0, byteOffset: byteLength, byteLength: buf.byteLength };
+    json.bufferViews.push(view);
+    chunks.push(buf);
+    byteLength += buf.byteLength;
+    return json.bufferViews.length - 1;
+  }
+
   function finish() {
     json.buffers.push({ byteLength });
     let jsonText = Buffer.from(JSON.stringify(json), 'utf8');
@@ -891,7 +903,7 @@ function createPacker() {
     return Buffer.concat([header, jsonHeader, jsonText, binHeader, binPadded]);
   }
 
-  return { json, addAccessor, finish };
+  return { json, addAccessor, addRawBytes, finish };
 }
 
 function materialTable(names) {
@@ -1351,16 +1363,491 @@ const CHARACTERS = [
   })),
 ];
 
-mkdirSync(OUT_DIR, { recursive: true });
-let total = 0;
-for (const character of CHARACTERS) {
-  const buffer = buildCharacter(character);
-  writeFileSync(join(OUT_DIR, character.file), buffer);
-  total += buffer.length;
-  console.log(`  ${character.file.padEnd(16)} ${(buffer.length / 1024).toFixed(1)} KB`);
+// ── WebP PBR Texture Packing (ORM: R=AO, G=Roughness, B=Metallic) ──────────
+const _pbrWebpCache = new Map();
+
+export function encodePngToWebp(pngBytes, quality = 82) {
+  const py = process.env.PYTHON_BIN || 'python';
+  const script = [
+    'import sys, io',
+    'from PIL import Image',
+    'raw = sys.stdin.buffer.read()',
+    'im = Image.open(io.BytesIO(raw))',
+    'buf = io.BytesIO()',
+    `im.save(buf, format="WEBP", quality=${Number(quality) || 82}, method=4)`,
+    'sys.stdout.buffer.write(buf.getvalue())',
+  ].join('; ');
+  const res = spawnSync(py, ['-c', script], { input: Buffer.from(pngBytes), maxBuffer: 16 * 1024 * 1024 });
+  if (res.status !== 0 || !res.stdout?.length) return null;
+  return new Uint8Array(res.stdout);
 }
-const propsBuffer = buildPropsFile();
-writeFileSync(join(OUT_DIR, 'props.glb'), propsBuffer);
-total += propsBuffer.length;
-console.log(`  ${'props.glb'.padEnd(16)} ${(propsBuffer.length / 1024).toFixed(1)} KB`);
-console.log(`exported ${CHARACTERS.length + 1} GLB files, ${(total / 1024).toFixed(1)} KB total into assets/3d/`);
+
+export function generateOrmPbrTexturesWebP(size = 512, seed = 17, accent = [255, 160, 80]) {
+  const key = `${size}:${seed}:${accent.join(',')}`;
+  if (_pbrWebpCache.has(key)) return _pbrWebpCache.get(key);
+  const py = process.env.PYTHON_BIN || 'python';
+  const script = `
+import sys, io, json, base64, math
+from PIL import Image
+
+size = ${Number(size)}
+seed = ${Number(seed)}
+half = size // 2
+# Build deterministic procedural tileable surface micro-grain + UV border AO + rune emissive
+albedo = Image.new("RGB", (size, size))
+orm = Image.new("RGB", (size, size))
+emissive = Image.new("RGB", (size, size))
+ap = albedo.load()
+op = orm.load()
+ep = emissive.load()
+
+for y in range(size):
+    ny = y / max(1, size - 1)
+    edge_y = min(ny, 1.0 - ny) * 2.0
+    by = y // 8
+    for x in range(size):
+        nx = x / max(1, size - 1)
+        edge_x = min(nx, 1.0 - nx) * 2.0
+        border = min(1.0, min(edge_x, edge_y) * 3.5)
+        bx = x // 8
+        h = ((bx * 73856093) ^ (by * 19349663) ^ (seed * 83492791)) & 0xFFFF
+        grain = ((h % 31) / 31.0) - 0.5
+        wave = math.sin(nx * math.pi * 4.0 + seed) * math.cos(ny * math.pi * 4.0)
+        alb = max(226, min(255, int(244 + grain * 10 + wave * 6)))
+        ao = max(202, min(255, int(220 + 35 * border + grain * 5)))
+        rough = max(214, min(255, int(238 + grain * 12 - wave * 6)))
+        metal = max(224, min(255, int(244 + wave * 8 + grain * 6)))
+        ap[x, y] = (alb, alb, alb)
+        op[x, y] = (ao, rough, metal)
+        ring = abs(math.hypot(nx - 0.5, ny - 0.5) - 0.28)
+        glow = max(0.0, 1.0 - ring * 16.0)
+        em_v = max(185, min(255, int(212 + glow * 43 + wave * 8)))
+        ep[x, y] = (em_v, em_v, em_v)
+
+def to_webp(im, q=78):
+    b = io.BytesIO()
+    im.save(b, format="WEBP", quality=q, method=6)
+    return base64.b64encode(b.getvalue()).decode("ascii")
+
+print(json.dumps({
+    "albedo": to_webp(albedo, 78),
+    "orm": to_webp(orm, 78),
+    "emissive": to_webp(emissive, 75),
+}))
+`.trim();
+  const res = spawnSync(py, ['-c', script], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
+  if (res.status !== 0 || !res.stdout) return null;
+  const parsed = JSON.parse(res.stdout);
+  const out = {
+    size,
+    albedoWebp: new Uint8Array(Buffer.from(parsed.albedo, 'base64')),
+    ormWebp: new Uint8Array(Buffer.from(parsed.orm, 'base64')),
+    emissiveWebp: new Uint8Array(Buffer.from(parsed.emissive, 'base64')),
+  };
+  _pbrWebpCache.set(key, out);
+  return out;
+}
+
+// ── GLB Optimization: vertex welding, unused channel pruning, quantization ──
+function quantizePositionsU16(positions) {
+  const count = positions.length / 3;
+  const min = [Infinity, Infinity, Infinity];
+  const max = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < count; i += 1) {
+    for (let c = 0; c < 3; c += 1) {
+      const v = positions[i * 3 + c];
+      if (v < min[c]) min[c] = v;
+      if (v > max[c]) max[c] = v;
+    }
+  }
+  const r5 = (v) => Math.round(v * 1e5) / 1e5;
+  const rMin = min.map(r5);
+  const rScale = [0, 1, 2].map((c) => Math.max(1e-5, r5(max[c] - min[c])));
+  const out = new Uint16Array(positions.length);
+  for (let i = 0; i < count; i += 1) {
+    for (let c = 0; c < 3; c += 1) {
+      const n = Math.max(0, Math.min(1, (positions[i * 3 + c] - rMin[c]) / rScale[c]));
+      out[i * 3 + c] = Math.round(n * 65535);
+    }
+  }
+  return { data: out, min: rMin, max: max.map(r5), scale: rScale };
+}
+
+function quantizeNormalsI8(normals) {
+  const out = new Int8Array(normals.length);
+  for (let i = 0; i < normals.length; i += 1) {
+    out[i] = Math.max(-127, Math.min(127, Math.round(normals[i] * 127)));
+  }
+  return out;
+}
+
+function quantizeUVsU16(uvs) {
+  let minU = Infinity, minV = Infinity, maxU = -Infinity, maxV = -Infinity;
+  for (let i = 0; i < uvs.length; i += 2) {
+    if (uvs[i] < minU) minU = uvs[i];
+    if (uvs[i] > maxU) maxU = uvs[i];
+    if (uvs[i + 1] < minV) minV = uvs[i + 1];
+    if (uvs[i + 1] > maxV) maxV = uvs[i + 1];
+  }
+  const inUnit = minU >= 0 && minV >= 0 && maxU <= 1 && maxV <= 1;
+  const min = inUnit ? [0, 0] : [minU, minV];
+  const scale = inUnit ? [1, 1] : [Math.max(1e-6, maxU - minU), Math.max(1e-6, maxV - minV)];
+  const out = new Uint16Array(uvs.length);
+  for (let i = 0; i < uvs.length; i += 2) {
+    out[i] = Math.round(Math.max(0, Math.min(1, (uvs[i] - min[0]) / scale[0])) * 65535);
+    out[i + 1] = Math.round(Math.max(0, Math.min(1, (uvs[i + 1] - min[1]) / scale[1])) * 65535);
+  }
+  return { data: out, dequantize: inUnit ? null : { min, scale } };
+}
+
+function quantizeWeightsU8(weights) {
+  const out = new Uint8Array(weights.length);
+  for (let i = 0; i < weights.length; i += 4) {
+    let sum = 0;
+    for (let c = 0; c < 4; c += 1) {
+      out[i + c] = Math.round(Math.max(0, Math.min(1, weights[i + c])) * 255);
+      sum += out[i + c];
+    }
+    if (sum !== 255 && sum > 0) {
+      let maxIdx = 0;
+      for (let c = 1; c < 4; c += 1) if (out[i + c] > out[i + maxIdx]) maxIdx = c;
+      out[i + maxIdx] = Math.max(0, Math.min(255, out[i + maxIdx] + (255 - sum)));
+    }
+  }
+  return out;
+}
+
+function weldPrimitive(primitive) {
+  const count = primitive.vertexCount;
+  if (!count || !primitive.positions) return primitive;
+  const srcIndices = primitive.indices || Uint32Array.from({ length: count }, (_, i) => i);
+  const map = new Map();
+  const pos = [];
+  const nrm = primitive.normals ? [] : null;
+  const uv = primitive.uvs ? [] : null;
+  const jnt = primitive.joints ? [] : null;
+  const wgt = primitive.weights ? [] : null;
+  const newIndices = [];
+  const q = (v) => Math.round(v * 10000);
+
+  for (let k = 0; k < srcIndices.length; k += 1) {
+    const vi = srcIndices[k];
+    const px = primitive.positions[vi * 3];
+    const py = primitive.positions[vi * 3 + 1];
+    const pz = primitive.positions[vi * 3 + 2];
+    let key = `${q(px)},${q(py)},${q(pz)}`;
+    if (nrm) {
+      key += `|${q(primitive.normals[vi * 3])},${q(primitive.normals[vi * 3 + 1])},${q(primitive.normals[vi * 3 + 2])}`;
+    }
+    if (uv) {
+      key += `|${q(primitive.uvs[vi * 2])},${q(primitive.uvs[vi * 2 + 1])}`;
+    }
+    if (jnt) {
+      key += `|${primitive.joints[vi * 4]},${primitive.joints[vi * 4 + 1]},${primitive.joints[vi * 4 + 2]},${primitive.joints[vi * 4 + 3]}`;
+    }
+    if (wgt) {
+      key += `|${q(primitive.weights[vi * 4])},${q(primitive.weights[vi * 4 + 1])},${q(primitive.weights[vi * 4 + 2])},${q(primitive.weights[vi * 4 + 3])}`;
+    }
+    let idx = map.get(key);
+    if (idx === undefined) {
+      idx = pos.length / 3;
+      map.set(key, idx);
+      pos.push(px, py, pz);
+      if (nrm) nrm.push(primitive.normals[vi * 3], primitive.normals[vi * 3 + 1], primitive.normals[vi * 3 + 2]);
+      if (uv) uv.push(primitive.uvs[vi * 2], primitive.uvs[vi * 2 + 1]);
+      if (jnt) jnt.push(primitive.joints[vi * 4], primitive.joints[vi * 4 + 1], primitive.joints[vi * 4 + 2], primitive.joints[vi * 4 + 3]);
+      if (wgt) wgt.push(primitive.weights[vi * 4], primitive.weights[vi * 4 + 1], primitive.weights[vi * 4 + 2], primitive.weights[vi * 4 + 3]);
+    }
+    newIndices.push(idx);
+  }
+
+  const outCount = pos.length / 3;
+  return {
+    ...primitive,
+    positions: new Float32Array(pos),
+    normals: nrm ? new Float32Array(nrm) : null,
+    uvs: uv ? new Float32Array(uv) : null,
+    joints: jnt ? (outCount < 65536 && Math.max(...jnt) < 256 ? new Uint8Array(jnt) : new Uint16Array(jnt)) : null,
+    weights: wgt ? new Float32Array(wgt) : null,
+    indices: outCount < 65536 ? new Uint16Array(newIndices) : new Uint32Array(newIndices),
+    vertexCount: outCount,
+  };
+}
+
+export function optimizeGLBBuffer(buffer, options = {}) {
+  const {
+    quantize = true,
+    weld = true,
+    pruneUnused = true,
+    pbrTextures = null,
+    minAnimKeys = 3,
+    transcodeImagesToWebp = true,
+  } = options;
+
+  const asset = parseGLB(buffer);
+  const srcJson = asset.json;
+  const packer = createPacker();
+  const { json, addAccessor } = packer;
+  json.asset = {
+    version: '2.0',
+    generator: srcJson.asset?.generator || 'Ashen Vow GLB optimizer',
+    extras: {
+      ...(srcJson.asset?.extras || {}),
+      optimization: {
+        pipeline: 'ashen-vow-v0.48',
+        welded: Boolean(weld),
+        quantized: Boolean(quantize),
+        channelPruned: Boolean(pruneUnused),
+        ormPacked: Boolean(pbrTextures),
+        textureFormat: 'image/webp',
+      },
+    },
+  };
+
+  // Remap materials (pruning unused materials when requested)
+  const usedMatSet = new Set();
+  for (const m of srcJson.meshes || []) {
+    for (const p of m.primitives || []) {
+      if (p.material !== undefined && p.material >= 0) usedMatSet.add(p.material);
+    }
+  }
+  const srcMats = srcJson.materials || [];
+  const matRemap = new Map();
+  if (pruneUnused && usedMatSet.size > 0) {
+    [...usedMatSet].sort((a, b) => a - b).forEach((oldIdx) => {
+      matRemap.set(oldIdx, json.materials.length);
+      json.materials.push(structuredClone(srcMats[oldIdx]));
+    });
+  } else {
+    srcMats.forEach((m, oldIdx) => {
+      matRemap.set(oldIdx, oldIdx);
+      json.materials.push(structuredClone(m));
+    });
+  }
+
+  // Handle images / textures (preserve+transcode or embed packed ORM + Albedo + Emissive WebP)
+  const srcImages = asset.getImages();
+  const extensionsUsed = new Set(srcJson.extensionsUsed || []);
+  const addWebpImage = (name, bytes, extra = {}) => {
+    const pad = (4 - (packer._byteLength?.() ?? 0) % 4) % 4;
+    void pad;
+    const bv = packer.addRawBytes(bytes);
+    json.images = json.images || [];
+    json.images.push({ name, bufferView: bv, mimeType: 'image/webp', extras: extra });
+    return json.images.length - 1;
+  };
+  const addTextureForImage = (imgIdx) => {
+    json.samplers = json.samplers || [{ magFilter: 9729, minFilter: 9987, wrapS: 10497, wrapT: 10497 }];
+    json.textures = json.textures || [];
+    json.textures.push({
+      sampler: 0,
+      source: imgIdx,
+      extensions: { EXT_texture_webp: { source: imgIdx } },
+    });
+    extensionsUsed.add('EXT_texture_webp');
+    return json.textures.length - 1;
+  };
+
+  if (srcImages.length > 0) {
+    const imgRemap = new Map();
+    for (const img of srcImages) {
+      if (!img.bytes) continue;
+      let bytes = img.bytes;
+      let mime = img.mimeType;
+      if (transcodeImagesToWebp && mime !== 'image/webp') {
+        const webp = encodePngToWebp(bytes, 82);
+        if (webp) {
+          bytes = webp;
+          mime = 'image/webp';
+        }
+      }
+      const bv = packer.addRawBytes(bytes);
+      json.images = json.images || [];
+      imgRemap.set(img.index, json.images.length);
+      json.images.push({ name: img.name, bufferView: bv, mimeType: mime, ...(img.extras ? { extras: img.extras } : {}) });
+    }
+    if (srcJson.samplers?.length) json.samplers = structuredClone(srcJson.samplers);
+    if (srcJson.textures?.length) {
+      json.textures = srcJson.textures.map((t) => {
+        const src = t.extensions?.EXT_texture_webp?.source ?? t.source;
+        const mapped = imgRemap.get(src) ?? 0;
+        const isWebp = json.images?.[mapped]?.mimeType === 'image/webp';
+        if (isWebp) extensionsUsed.add('EXT_texture_webp');
+        return {
+          sampler: t.sampler ?? 0,
+          source: mapped,
+          ...(isWebp ? { extensions: { EXT_texture_webp: { source: mapped } } } : {}),
+        };
+      });
+    }
+  } else if (pbrTextures && json.materials.length > 0) {
+    const albImg = addWebpImage('albedo', pbrTextures.albedoWebp, { role: 'albedo', size: pbrTextures.size });
+    const ormImg = addWebpImage('orm', pbrTextures.ormWebp, { role: 'orm', channels: 'R=AO,G=Roughness,B=Metallic', size: pbrTextures.size });
+    const emImg = addWebpImage('emissive', pbrTextures.emissiveWebp, { role: 'emissive', size: pbrTextures.size });
+    const albTex = addTextureForImage(albImg);
+    const ormTex = addTextureForImage(ormImg);
+    const emTex = addTextureForImage(emImg);
+    for (const mat of json.materials) {
+      mat.pbrMetallicRoughness = mat.pbrMetallicRoughness || {};
+      mat.pbrMetallicRoughness.baseColorTexture = { index: albTex };
+      mat.pbrMetallicRoughness.metallicRoughnessTexture = { index: ormTex };
+      mat.occlusionTexture = { index: ormTex, strength: 0.85 };
+      if (mat.emissiveFactor && (mat.emissiveFactor[0] > 0 || mat.emissiveFactor[1] > 0 || mat.emissiveFactor[2] > 0)) {
+        mat.emissiveTexture = { index: emTex };
+      }
+    }
+  }
+
+  // Track which meshes are skinned
+  const skinnedMeshes = new Set();
+  for (const node of srcJson.nodes || []) {
+    if (node.mesh !== undefined && node.skin !== undefined) skinnedMeshes.add(node.mesh);
+  }
+
+  // Copy & optimize meshes
+  for (let mi = 0; mi < asset.meshCount(); mi += 1) {
+    const srcMesh = asset.getMesh(mi);
+    const isSkinned = skinnedMeshes.has(mi);
+    const outPrims = [];
+    for (const rawPrim of srcMesh.primitives) {
+      const prim = weld ? weldPrimitive(rawPrim) : rawPrim;
+      const attrs = {};
+      if (prim.positions) {
+        if (quantize) {
+          const qp = quantizePositionsU16(prim.positions);
+          attrs.POSITION = addAccessor(qp.data, 'VEC3', 5123, 34962, {
+            normalized: true,
+            extras: { dequantize: { min: qp.min, scale: qp.scale } },
+          });
+        } else {
+          attrs.POSITION = addAccessor(prim.positions, 'VEC3', 5126, 34962);
+        }
+      }
+      if (prim.normals) {
+        if (quantize) {
+          attrs.NORMAL = addAccessor(quantizeNormalsI8(prim.normals), 'VEC3', 5120, 34962, { normalized: true });
+        } else {
+          attrs.NORMAL = addAccessor(prim.normals, 'VEC3', 5126, 34962);
+        }
+      }
+      if (prim.uvs) {
+        if (quantize) {
+          const qu = quantizeUVsU16(prim.uvs);
+          attrs.TEXCOORD_0 = addAccessor(qu.data, 'VEC2', 5123, 34962, {
+            normalized: true,
+            ...(qu.dequantize ? { extras: { dequantize: qu.dequantize } } : {}),
+          });
+        } else {
+          attrs.TEXCOORD_0 = addAccessor(prim.uvs, 'VEC2', 5126, 34962);
+        }
+      }
+      if (isSkinned && prim.joints && prim.weights) {
+        const maxJ = prim.joints.reduce((m, v) => Math.max(m, v), 0);
+        const jArr = maxJ < 256 ? new Uint8Array(prim.joints) : new Uint16Array(prim.joints);
+        attrs.JOINTS_0 = addAccessor(jArr, 'VEC4', maxJ < 256 ? 5121 : 5123, 34962);
+        attrs.WEIGHTS_0 = quantize
+          ? addAccessor(quantizeWeightsU8(prim.weights), 'VEC4', 5121, 34962, { normalized: true })
+          : addAccessor(prim.weights, 'VEC4', 5126, 34962);
+      }
+      // Note: unused channels like COLOR_0 / TANGENT are pruned unless explicitly present in shader
+      const outPrim = {
+        attributes: attrs,
+        material: matRemap.get(prim.material) ?? 0,
+        mode: prim.mode ?? 4,
+      };
+      if (prim.indices) {
+        const idxArr = prim.vertexCount < 65536 ? new Uint16Array(prim.indices) : new Uint32Array(prim.indices);
+        outPrim.indices = addAccessor(idxArr, 'SCALAR', prim.vertexCount < 65536 ? 5123 : 5125, 34963);
+      }
+      outPrims.push(outPrim);
+    }
+    json.meshes.push({ name: srcMesh.name, primitives: outPrims });
+  }
+
+  // Copy nodes & scene
+  json.nodes = structuredClone(srcJson.nodes || []);
+  json.scenes = structuredClone(srcJson.scenes || [{ nodes: [] }]);
+  json.scene = srcJson.scene ?? 0;
+
+  // Copy skins
+  for (let si = 0; si < (srcJson.skins?.length || 0); si += 1) {
+    const skin = asset.getSkin(si);
+    json.skins.push({
+      name: srcJson.skins[si].name || `skin_${si}`,
+      skeleton: skin.skeleton,
+      joints: skin.joints,
+      ...(skin.inverseBindMatrices ? { inverseBindMatrices: addAccessor(new Float32Array(skin.inverseBindMatrices), 'MAT4', 5126) } : {}),
+    });
+  }
+
+  // Copy animations with unused/redundant channel pruning + int16 quaternion quantization
+  for (const clip of asset.getAnimations()) {
+    const channels = [];
+    const samplers = [];
+    for (const ch of clip.channels) {
+      let times = ch.times;
+      let values = ch.values;
+      const comps = ch.valueComponents;
+      if (pruneUnused && times.length > minAnimKeys) {
+        const keep = [0];
+        for (let i = 1; i < times.length - 1; i += 1) {
+          let changed = false;
+          for (let c = 0; c < comps; c += 1) {
+            if (Math.abs(values[i * comps + c] - values[(i - 1) * comps + c]) > 1e-4) {
+              changed = true;
+              break;
+            }
+          }
+          if (changed || keep.length + (times.length - i) <= minAnimKeys) keep.push(i);
+        }
+        keep.push(times.length - 1);
+        if (keep.length < times.length && keep.length >= minAnimKeys) {
+          times = keep.map((idx) => times[idx]);
+          values = keep.flatMap((idx) => values.slice(idx * comps, idx * comps + comps));
+        }
+      }
+      const timeArr = new Float32Array(times);
+      const inputAcc = addAccessor(timeArr, 'SCALAR', 5126, null, { min: [times[0]], max: [times[times.length - 1]] });
+      let outputAcc;
+      if (quantize && ch.path === 'rotation') {
+        const qOut = new Int16Array(values.length);
+        for (let i = 0; i < values.length; i += 1) {
+          qOut[i] = Math.max(-32767, Math.min(32767, Math.round(values[i] * 32767)));
+        }
+        outputAcc = addAccessor(qOut, 'VEC4', 5122, null, { normalized: true });
+      } else {
+        const vecType = comps === 4 ? 'VEC4' : comps === 3 ? 'VEC3' : comps === 2 ? 'VEC2' : 'SCALAR';
+        outputAcc = addAccessor(new Float32Array(values), vecType, 5126);
+      }
+      samplers.push({ input: inputAcc, output: outputAcc, interpolation: ch.interpolation || 'LINEAR' });
+      channels.push({ sampler: samplers.length - 1, target: { node: ch.node, path: ch.path } });
+    }
+    if (channels.length > 0) json.animations.push({ name: clip.name, channels, samplers });
+  }
+
+  if (extensionsUsed.size > 0) json.extensionsUsed = [...extensionsUsed];
+  return packer.finish();
+}
+
+const isMain = process.argv[1] && resolve(fileURLToPath(import.meta.url)) === resolve(process.argv[1]);
+if (isMain) {
+  mkdirSync(OUT_DIR, { recursive: true });
+  const tex512 = generateOrmPbrTexturesWebP(512, 17);
+  const tex1024 = generateOrmPbrTexturesWebP(1024, 42);
+  let total = 0;
+  for (const character of CHARACTERS) {
+    const rawBuffer = buildCharacter(character);
+    const isBoss = character.extras?.role === 'boss' || character.extras?.role === 'elite';
+    const pbrTextures = isBoss ? tex1024 : tex512;
+    const buffer = optimizeGLBBuffer(rawBuffer, { quantize: true, weld: true, pruneUnused: true, pbrTextures, minAnimKeys: 3 });
+    writeFileSync(join(OUT_DIR, character.file), buffer);
+    total += buffer.length;
+    console.log(`  ${character.file.padEnd(24)} ${(buffer.length / 1024).toFixed(1)} KB (raw ${(rawBuffer.length / 1024).toFixed(1)} KB)`);
+  }
+  const rawProps = buildPropsFile();
+  const propsBuffer = optimizeGLBBuffer(rawProps, { quantize: true, weld: true, pruneUnused: true, pbrTextures: tex512 });
+  writeFileSync(join(OUT_DIR, 'props.glb'), propsBuffer);
+  total += propsBuffer.length;
+  console.log(`  ${'props.glb'.padEnd(24)} ${(propsBuffer.length / 1024).toFixed(1)} KB (raw ${(rawProps.length / 1024).toFixed(1)} KB)`);
+  console.log(`exported ${CHARACTERS.length + 1} GLB files, ${(total / 1024).toFixed(1)} KB (${(total / 1048576).toFixed(2)} MiB) total into assets/3d/`);
+}

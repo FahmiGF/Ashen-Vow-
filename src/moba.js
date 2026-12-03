@@ -2,6 +2,7 @@
 // Pure data + simulation. The browser shell owns input, DOM and rendering.
 import { CHARACTERS } from './core.js';
 import { FRONTIER_CLASSES } from './frontier.js';
+import { blenderBackdropForMode, loadBlenderImage } from './blender_assets.js';
 
 export const MOBA_VERSION = '1.0.0';
 export const MOBA_NAME = 'Ashen Vow — Riftwar';
@@ -1234,6 +1235,16 @@ export function renderMoba(ctx, match, options = {}) {
     ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(map.w, y); ctx.stroke();
   }
   ctx.globalAlpha = 1;
+  // Blender EEVEE three-lane diorama as an atmospheric underlay. It is drawn
+  // in screen space because the world camera is already applied.
+  const backdrop = loadBlenderImage(blenderBackdropForMode('moba'));
+  if (backdrop) {
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = 0.18;
+    ctx.drawImage(backdrop, 0, 0, width, height);
+    ctx.restore();
+  }
   // Jungle bodies and the river crossing the middle.
   ctx.fillStyle = 'rgba(35, 74, 55, 0.45)';
   ctx.beginPath();

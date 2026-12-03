@@ -6,6 +6,13 @@ import { ALL_ROOMS, ROOMS } from './core.js';
 import { BIOMES } from './expansion.js';
 import { COURT_ZONES } from './court.js';
 import { FAIRY_ZONE } from './fairy.js';
+import { RIFT_ZONE } from './rift.js';
+import { UNWRITTEN_ZONE } from './unwritten.js';
+import { ASHFALL_ZONE } from './ashfall.js';
+import { FROSTGLASS_ZONE } from './frostglass.js';
+import { CINDERMAW_ZONE } from './cindermaw.js';
+import { MERIDIAN_ZONE } from './meridian.js';
+import { LASTVOW_ZONE } from './lastvow.js';
 
 export const ZONES = {
   ashen: {
@@ -74,6 +81,40 @@ export const ZONES = {
       low: '#3a2610',
       glow: '#ffb85c',
       fog: '#4a3216',
+    },
+  },
+  frontier: {
+    id: 'frontier',
+    name: 'Infinite Frontiers',
+    subtitle: 'Batas Tak Berujung',
+    color: '#8ec5fc',
+    mapColor: '#8ec5fc',
+    music: 'frontier',
+    bossMusic: 'frontierBoss',
+    particle: 'stars',
+    palette: {
+      top: '#08121f',
+      mid: '#102236',
+      low: '#1b3550',
+      glow: '#8ec5fc',
+      fog: '#2b4a6b',
+    },
+  },
+  overdrive: {
+    id: 'overdrive',
+    name: 'The Eternal Realm',
+    subtitle: 'Overdrive · Alam Abadi',
+    color: '#fb7185',
+    mapColor: '#fb7185',
+    music: 'overdrive',
+    bossMusic: 'overdriveBoss',
+    particle: 'stars',
+    palette: {
+      top: '#120612',
+      mid: '#230b20',
+      low: '#381134',
+      glow: '#fb7185',
+      fog: '#501b49',
     },
   },
   frostglass: {
@@ -156,6 +197,56 @@ ZONES[FAIRY_ZONE.id] = {
   particle: FAIRY_ZONE.particle,
   palette: { ...FAIRY_ZONE.palette },
 };
+
+ZONES[RIFT_ZONE.id] = {
+  id: RIFT_ZONE.id,
+  name: RIFT_ZONE.name,
+  subtitle: RIFT_ZONE.localName,
+  color: RIFT_ZONE.color,
+  mapColor: RIFT_ZONE.color,
+  music: RIFT_ZONE.music,
+  bossMusic: RIFT_ZONE.bossMusic,
+  particle: RIFT_ZONE.particle,
+  palette: { ...RIFT_ZONE.palette },
+};
+
+ZONES[UNWRITTEN_ZONE.id] = {
+  id: UNWRITTEN_ZONE.id,
+  name: UNWRITTEN_ZONE.name,
+  subtitle: UNWRITTEN_ZONE.localName,
+  color: UNWRITTEN_ZONE.color,
+  mapColor: UNWRITTEN_ZONE.color,
+  music: UNWRITTEN_ZONE.music,
+  bossMusic: UNWRITTEN_ZONE.bossMusic,
+  particle: UNWRITTEN_ZONE.particle,
+  palette: { ...UNWRITTEN_ZONE.palette },
+};
+
+ZONES[ASHFALL_ZONE.id] = {
+  id: ASHFALL_ZONE.id,
+  name: ASHFALL_ZONE.name,
+  subtitle: ASHFALL_ZONE.localName,
+  color: ASHFALL_ZONE.color,
+  mapColor: ASHFALL_ZONE.color,
+  music: ASHFALL_ZONE.music,
+  bossMusic: ASHFALL_ZONE.bossMusic,
+  particle: ASHFALL_ZONE.particle,
+  palette: { ...ASHFALL_ZONE.palette },
+};
+
+for (const zoneDef of [FROSTGLASS_ZONE, CINDERMAW_ZONE, MERIDIAN_ZONE, LASTVOW_ZONE]) {
+  ZONES[zoneDef.id] = {
+    id: zoneDef.id,
+    name: zoneDef.name,
+    subtitle: zoneDef.localName,
+    color: zoneDef.color,
+    mapColor: zoneDef.color,
+    music: zoneDef.music,
+    bossMusic: zoneDef.bossMusic,
+    particle: zoneDef.particle,
+    palette: { ...zoneDef.palette },
+  };
+}
 
 export const ZONE_IDS = Object.keys(ZONES);
 export const ZONE_LIST = Object.values(ZONES);

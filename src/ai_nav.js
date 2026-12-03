@@ -90,6 +90,15 @@ const ARCHETYPE_TO_PROFILE = {
   burrower: 'assassin',
   spawner: 'magic',
   hopper: 'melee',
+  shielder: 'heavy',
+  pack: 'assassin',
+  sniper: 'ranged',
+  mimic: 'assassin',
+  support: 'magic',
+  teleporter: 'magic',
+  kamikaze: 'melee',
+  trapper: 'ranged',
+  'phase-walker': 'elite',
 };
 
 /** Resolve the profile for a spawned enemy without mutating it. */
