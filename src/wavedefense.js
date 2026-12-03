@@ -2,6 +2,68 @@
 // Pure, deterministic castle-defense simulation. No DOM, canvas or audio here.
 // The browser shell owns rendering and persistence.
 import { blenderTowerRender, blenderBackdropForMode, loadBlenderImage } from './blender_assets.js';
+import {
+  DEFENSE_DIFFICULTIES,
+  DEFENSE_DIFFICULTY_BY_ID,
+  DEFENSE_MUTATORS,
+  DEFENSE_MUTATOR_BY_ID,
+  resolveDefenseDifficulty,
+  isLegacyDifficultyId,
+  normalizeMutators,
+  computeDefenseScaling,
+  stepDifficultyMutators,
+  scaleTowerCost,
+  computeWaveClearDividend,
+} from './defense_difficulty.js';
+import {
+  DEFENSE_TOWERS,
+  DEFENSE_TOWER_BY_ID,
+  DEFENSE_TOWER_CATEGORIES,
+  DEFENSE_TOWER_ICONS,
+  categorizeDefenseTower,
+  defenseTowerIconSvg,
+  defenseTowerIconDataUrl,
+  computeDefenseTowerStats,
+  computeDefenseUpgradeCost,
+} from './defense_towers.js';
+import {
+  DEFENSE_MOBS,
+  DEFENSE_BOSSES,
+  DEFENSE_WAVE_ENEMY_TYPES,
+  DEFENSE_ACTOR_BY_ID,
+  DEFENSE_ENEMY_INFO,
+  DEFENSE_BOSS_INFO,
+  EXTENDED_ALL_ENEMY_INFO,
+  EXTENDED_ALL_BOSS_INFO,
+  buildDefenseWaveQueue,
+  previewDefenseWave,
+} from './defense_waves.js';
+
+export {
+  DEFENSE_DIFFICULTIES,
+  DEFENSE_DIFFICULTY_BY_ID,
+  DEFENSE_MUTATORS,
+  DEFENSE_MUTATOR_BY_ID,
+  resolveDefenseDifficulty,
+  computeDefenseScaling,
+  DEFENSE_TOWERS,
+  DEFENSE_TOWER_BY_ID,
+  DEFENSE_TOWER_CATEGORIES,
+  DEFENSE_TOWER_ICONS,
+  categorizeDefenseTower,
+  defenseTowerIconSvg,
+  defenseTowerIconDataUrl,
+  DEFENSE_MOBS,
+  DEFENSE_BOSSES,
+  DEFENSE_WAVE_ENEMY_TYPES,
+  DEFENSE_ACTOR_BY_ID,
+  DEFENSE_ENEMY_INFO,
+  DEFENSE_BOSS_INFO,
+  EXTENDED_ALL_ENEMY_INFO,
+  EXTENDED_ALL_BOSS_INFO,
+  buildDefenseWaveQueue,
+  previewDefenseWave,
+};
 
 export const WAVE_DEFENSE_VERSION = '0.5.0';
 export const WAVE_DEFENSE_TOTAL_WAVES = 32;
@@ -142,7 +204,18 @@ const TOWER_ICON_PATHS = {
   tithe_altar: (c) => `<circle cx="20" cy="20" r="11" fill="none" stroke="${c}" stroke-width="2.4"/><circle cx="20" cy="20" r="5.6" fill="${c}" fill-opacity="0.8"/><path d="M20 6 V11 M20 29 V34 M6 20 H11 M29 20 H34" stroke="#fff0cb" stroke-width="1.8" stroke-linecap="round"/>`,
 };
 
+export function resolveTowerDef(towerId) {
+  return WAVE_DEFENSE_TOWER_BY_ID[towerId] || DEFENSE_TOWER_BY_ID[towerId] || null;
+}
+
+export function resolveEnemyDef(enemyId) {
+  return WAVE_DEFENSE_ENEMY_BY_ID[enemyId] || DEFENSE_ACTOR_BY_ID[enemyId] || null;
+}
+
 export function waveDefenseTowerIconSvg(towerId, size = 36) {
+  if (DEFENSE_TOWER_BY_ID[towerId] && !WAVE_DEFENSE_TOWER_BY_ID[towerId]) {
+    return defenseTowerIconSvg(towerId, size);
+  }
   const def = WAVE_DEFENSE_TOWER_BY_ID[towerId] || WAVE_DEFENSE_TOWERS[0];
   const color = def?.color || '#d6b16f';
   const art = (TOWER_ICON_PATHS[def?.id] || TOWER_ICON_PATHS.ballista)(color);
@@ -150,6 +223,9 @@ export function waveDefenseTowerIconSvg(towerId, size = 36) {
 }
 
 export function waveDefenseTowerIconDataUrl(towerId) {
+  if (DEFENSE_TOWER_BY_ID[towerId] && !WAVE_DEFENSE_TOWER_BY_ID[towerId]) {
+    return defenseTowerIconDataUrl(towerId);
+  }
   return `data:image/svg+xml;utf8,${encodeURIComponent(waveDefenseTowerIconSvg(towerId, 40))}`;
 }
 
@@ -193,10 +269,17 @@ const RIG_FAMILY = {
   iron_warden: 'colossus', frost_titan: 'colossus', ashen_sovereign: 'colossus',
   spiral_tyrant: 'colossus', lantern_devourer: 'brute', spiral_choir: 'wraith',
   choir_regent: 'wraith', iron_choir: 'colossus',
+  cinder_mite: 'hound', brood_husk: 'brute', ironclad_juggernaut: 'colossus',
+  aegis_bearer: 'humanoid', veil_stalker: 'humanoid', ash_drifter: 'wraith',
+  phase_blinker: 'wraith', choir_cantor: 'humanoid', sapper_imp: 'hound',
+  banner_carrier: 'humanoid', web_cocoon: 'wraith',
+  vasska_bellwarden: 'colossus', orsella_weaver: 'wraith', malkor_siegebreaker: 'brute',
+  hollow_choir_twin: 'wraith', rift_sovereign: 'colossus',
 };
 
 export function waveDefenseRigFor(kind) {
-  return WAVE_DEFENSE_RIGS[RIG_FAMILY[kind] || 'humanoid'];
+  const family = RIG_FAMILY[kind] || DEFENSE_ACTOR_BY_ID[kind]?.rig || 'humanoid';
+  return WAVE_DEFENSE_RIGS[family];
 }
 
 // Deterministic pose: the same kind and time always returns the same rig frame,
@@ -516,6 +599,15 @@ function waveDefFor(match) {
 }
 
 function buildWaveQueue(match) {
+  if (typeof match.waveBuilder === 'function') {
+    return match.waveBuilder(match.wave, match);
+  }
+  if (match.useDefenseRoster) {
+    return buildDefenseWaveQueue(match.wave, {
+      difficulty: match.difficulty,
+      mutators: match.mutators,
+    });
+  }
   const def = waveDefFor(match);
   const queue = [];
   if (!def) return queue;
@@ -526,20 +618,86 @@ function buildWaveQueue(match) {
   return queue;
 }
 
+function emitMatchHook(match, hookName, ...args) {
+  const fn = match?.hooks?.[hookName];
+  if (typeof fn === 'function') {
+    return fn(...args);
+  }
+  return undefined;
+}
+
+function bossPayload(boss, match) {
+  if (!boss) return null;
+  const def = resolveEnemyDef(boss.type);
+  return {
+    id: boss.id,
+    kind: boss.type,
+    bossId: boss.type,
+    name: boss.name,
+    epithet: def?.epithet || def?.title || '',
+    hp: Math.max(0, boss.hp),
+    maxHp: boss.maxHp,
+    barrier: boss.barrier || 0,
+    maxBarrier: boss.maxBarrier || 0,
+    phase: boss.phase || 1,
+    maxPhases: boss.maxPhases || 2,
+    difficulty: match?.difficulty || 'knight',
+    enraged: (boss.enrageTimer || 0) > 0,
+    traveled: boss.traveled || 0,
+    pathLength: match?.map?.pathLength || 1,
+    tags: def?.tags || ['Boss'],
+  };
+}
+
 // ── Match lifecycle ────────────────────────────────────────────────────────
-export function createWaveDefense({ mapId = 'ashen_keep', difficulty = 'knight', seed = 1, endless = false, infinitower = false, particleScale = 1 } = {}) {
+export function createWaveDefense({
+  mapId = 'ashen_keep',
+  difficulty = 'knight',
+  seed = 1,
+  endless = false,
+  infinitower = false,
+  particleScale = 1,
+  mutators = [],
+  useDefenseRoster = false,
+  useDifficultyMatrix = false,
+  hooks = null,
+  sandbox = null,
+  waveBuilder = null,
+} = {}) {
   const mode = infinitower ? 'infinitower' : (endless ? 'endless' : 'campaign');
   const map = mode === 'infinitower'
     ? WAVE_DEFENSE_MAP_BY_ID.eternal_spiral
     : (WAVE_DEFENSE_MAP_BY_ID[mapId] || WAVE_DEFENSE_MAPS[0]);
-  const diff = WAVE_DEFENSE_DIFFICULTY_BY_ID[difficulty] || WAVE_DEFENSE_DIFFICULTY_BY_ID.knight;
-  const maxHp = Math.round(diff.castle);
+
+  const rawDiffId = String(difficulty || 'knight').toLowerCase();
+  const normalizedMutators = normalizeMutators(mutators);
+  const usesMatrix = Boolean(
+    useDifficultyMatrix
+    || (DEFENSE_DIFFICULTY_BY_ID[rawDiffId] && !isLegacyDifficultyId(rawDiffId))
+    || normalizedMutators.length > 0,
+  );
+  const scaling = computeDefenseScaling(rawDiffId, { wave: 1, mutators: normalizedMutators, mode });
+  const legacyDiff = WAVE_DEFENSE_DIFFICULTY_BY_ID[rawDiffId]
+    || WAVE_DEFENSE_DIFFICULTY_BY_ID[scaling.legacyId]
+    || WAVE_DEFENSE_DIFFICULTY_BY_ID.knight;
+
+  const maxHp = Math.round(usesMatrix ? scaling.castleHp : legacyDiff.castle);
+  const startGold = usesMatrix ? scaling.startingAsh : legacyDiff.gold;
+  const startLives = usesMatrix ? scaling.lives : maxHp;
   const clampedParticleScale = clamp(asNumber(particleScale, 1), 0.25, 4);
+
   return {
     version: WAVE_DEFENSE_VERSION,
     mapId: map.id,
     map,
-    difficulty: diff.id,
+    difficulty: usesMatrix ? scaling.difficultyId : legacyDiff.id,
+    mutators: normalizedMutators,
+    usesDifficultyMatrix: usesMatrix,
+    difficultyScaling: scaling,
+    useDefenseRoster: Boolean(useDefenseRoster || usesMatrix),
+    waveBuilder: typeof waveBuilder === 'function' ? waveBuilder : null,
+    hooks: hooks ? { ...hooks } : {},
+    sandbox: sandbox ? { ...sandbox } : null,
     rng: makeRng(seed),
     nextId: 1,
     time: 0,
@@ -564,21 +722,39 @@ export function createWaveDefense({ mapId = 'ashen_keep', difficulty = 'knight',
     spawnQueue: [],
     splitQueue: [],
     castle: { x: map.castle.x, y: map.castle.y, hp: maxHp, maxHp, flash: 0 },
-    gold: diff.gold,
+    lives: startLives,
+    maxLives: startLives,
+    gold: startGold,
     score: 0,
     enemies: [],
     towers: [],
+    summons: [],
     projectiles: [],
     effects: [],
     particles: [],
     slots: map.slots.map((slot, index) => ({ index, x: slot.x, y: slot.y, towerId: null })),
     selectedSlot: -1,
-    buildTowerId: 'ballista',
+    buildTowerId: useDefenseRoster || usesMatrix ? DEFENSE_TOWERS[0].id : 'ballista',
     stats: { kills: 0, leaks: 0, towersBuilt: 0, goldEarned: 0, damage: 0, spawned: 0, bossesDown: 0 },
+    telemetry: { totalDamage: 0, kills: 0, overkillDamage: 0, byTower: {} },
+    _sellBonus: 0,
     result: null,
     endedAt: 0,
     texts: [],
   };
+}
+
+export function setWaveDefenseHooks(match, hooks = {}) {
+  if (!match) return null;
+  match.hooks = { ...(match.hooks || {}), ...(hooks || {}) };
+  return match.hooks;
+}
+
+export function setWaveDefenseSandbox(match, sandbox = {}) {
+  if (!match) return null;
+  match.sandbox = { ...(match.sandbox || {}), ...(sandbox || {}) };
+  if (match.sandbox.infiniteAsh && match.gold < 999999) match.gold = 999999;
+  return match.sandbox;
 }
 
 function pushText(match, text, color = '#f0d7a4') {
@@ -587,33 +763,73 @@ function pushText(match, text, color = '#f0d7a4') {
 }
 
 function updateScore(match) {
-  match.score = Math.round(match.stats.kills * 10 + match.wave * 120 + match.castle.hp * 4 + match.stats.bossesDown * 250);
+  const mult = match.usesDifficultyMatrix ? (match.difficultyScaling?.scoreMultiplier || 1) : 1;
+  match.score = Math.round((match.stats.kills * 10 + match.wave * 120 + match.castle.hp * 4 + match.stats.bossesDown * 250) * mult);
 }
 
-function spawnEnemy(match, typeId, traveled = 0, { summoned = false } = {}) {
-  const def = WAVE_DEFENSE_ENEMY_BY_ID[typeId];
+function spawnEnemy(match, typeId, traveled = 0, { summoned = false, lane = 'main', elite = false } = {}) {
+  const def = resolveEnemyDef(typeId);
   if (!def || match.enemies.length >= WAVE_DEFENSE_MAX_ENEMIES) return null;
-  const diff = WAVE_DEFENSE_DIFFICULTY_BY_ID[match.difficulty];
   const tier = match.mode === 'infinitower' ? infinitowerTierFor(match.wave) : 1;
   const tierScale = 1 + (tier - 1) * 0.16;
-  const waveScale = 1 + Math.max(0, match.wave - 1) * (def.boss ? 0.035 : 0.085);
-  const hp = Math.max(1, Math.round(def.hp * waveScale * diff.hp * tierScale));
+
+  let hpMult = 1;
+  let speedMult = 1;
+  let armorOffset = 0;
+  let bountyMult = 1;
+  let mobRegenPct = 0;
+  let bossPhases = 2;
+
+  if (match.usesDifficultyMatrix) {
+    const scaling = computeDefenseScaling(match.difficulty, {
+      wave: Math.max(1, match.wave),
+      mutators: match.mutators,
+      towersBuilt: match.towers.length,
+      mode: match.mode,
+    });
+    match.difficultyScaling = scaling;
+    hpMult = scaling.hpScale * (def.boss ? 1 : 1 + Math.max(0, match.wave - 1) * 0.04);
+    speedMult = scaling.speedScale;
+    armorOffset = scaling.armorOffset;
+    bountyMult = def.boss ? (scaling.bountyScale * (scaling.bossBountyScale || 1)) : scaling.bountyScale;
+    mobRegenPct = scaling.mobRegenPctPer2s || 0;
+    bossPhases = scaling.bossPhases || 2;
+  } else {
+    const diff = WAVE_DEFENSE_DIFFICULTY_BY_ID[match.difficulty] || WAVE_DEFENSE_DIFFICULTY_BY_ID.knight;
+    const waveScale = 1 + Math.max(0, match.wave - 1) * (def.boss ? 0.035 : 0.085);
+    hpMult = waveScale * diff.hp * tierScale;
+    speedMult = diff.speed * (1 + Math.min(0.2, match.wave * 0.004) + Math.min(0.12, (tier - 1) * 0.02));
+  }
+
+  const hp = Math.max(1, Math.round(def.hp * hpMult * (elite ? 1.5 : 1)));
+  const baseBarrier = Math.round((def.barrier || 0) * (match.usesDifficultyMatrix ? Math.max(1, hpMult * 0.7) : 1));
+  const armor = clamp((def.armor || 0) + armorOffset, 0, 0.85);
+  const bounty = Math.max(1, Math.round((def.bounty + Math.floor(match.wave / 6) + (tier - 1) * 2) * bountyMult));
+
   const enemy = {
     id: match.nextId++,
     type: def.id,
     name: def.name,
     glyph: def.glyph,
     boss: !!def.boss,
+    twinBoss: !!def.twinBoss,
+    lane,
+    elite: !!elite,
     x: match.map.path[0].x,
     y: match.map.path[0].y,
     radius: def.radius,
     color: def.color,
     hp,
     maxHp: hp,
-    speed: def.speed * diff.speed * (1 + Math.min(0.2, match.wave * 0.004) + Math.min(0.12, (tier - 1) * 0.02)),
-    bounty: def.bounty + Math.floor(match.wave / 6) + (tier - 1) * 2,
+    barrier: baseBarrier,
+    maxBarrier: baseBarrier,
+    barrierRegen: def.barrierRegen || 0,
+    barrierDelay: 0,
+    speed: def.speed * speedMult,
+    bounty,
     damage: def.damage + Math.floor(match.wave / 5) + (tier - 1),
-    armor: def.armor || 0,
+    armor,
+    flatPhysDr: def.flatPhysDr || 0,
     armorAura: def.armorAura || 0,
     armorBonus: 0,
     ward: def.ward || 0,
@@ -625,6 +841,7 @@ function spawnEnemy(match, typeId, traveled = 0, { summoned = false } = {}) {
     tithe: 0,
     titheTimer: 0,
     burnDps: 0,
+    markBonus: 0.2,
     healAura: def.healAura || 0,
     healTimer: 1.4,
     hasteAura: def.hasteAura || 0,
@@ -635,9 +852,16 @@ function spawnEnemy(match, typeId, traveled = 0, { summoned = false } = {}) {
     poisonTimer: 0,
     poisonDps: 0,
     stunTimer: 0,
+    stunImmune: !!def.stunImmune,
+    stunImmuneAura: def.stunImmuneAura || 0,
+    stunImmuneBonus: false,
+    stealth: !!def.stealth,
+    revealedTimer: 0,
+    aerial: !!def.aerial,
+    ignoresGroundBlockers: !!def.ignoresGroundBlockers,
     shred: 0,
     shredTimer: 0,
-    regen: def.regen || 0,
+    regen: (def.regen || 0) + (mobRegenPct > 0 ? Math.max(1, Math.round(hp * mobRegenPct)) : 0),
     regenTimer: 2,
     disabler: def.disabler
       ? { radius: def.disabler.radius, cooldown: def.disabler.cooldown, duration: def.disabler.duration, timer: def.disabler.cooldown * 0.6 }
@@ -645,10 +869,20 @@ function spawnEnemy(match, typeId, traveled = 0, { summoned = false } = {}) {
     fieldSlow: 0,
     blink: def.blink || null,
     blinkTimer: def.blink ? def.blink.interval * 0.6 : 0,
+    halfHpBlink: def.halfHpBlink || 0,
+    halfHpBlinked: false,
+    phaseAnchoredTimer: 0,
     deathBlind: def.deathBlind || null,
     toll: def.toll || 0,
     summon: def.summon || null,
     summonTimer: def.summon ? def.summon.cooldown : 0,
+    bossAbility: def.bossAbility ? { ...def.bossAbility } : null,
+    bossAbilityTimer: def.bossAbility?.interval || def.bossAbility?.enrageInterval || 10,
+    phase: 1,
+    maxPhases: def.boss ? bossPhases : 1,
+    _shedStage: 0,
+    enrageTimer: 0,
+    hitFlash: 0,
     summoned: !!summoned,
     pathIndex: 1,
     traveled,
@@ -659,7 +893,10 @@ function spawnEnemy(match, typeId, traveled = 0, { summoned = false } = {}) {
   placeEnemyAt(match, enemy, traveled);
   match.enemies.push(enemy);
   match.stats.spawned += 1;
-  if (def.boss) pushText(match, `${def.name} memasuki medan!`, def.color);
+  if (def.boss) {
+    pushText(match, `${def.name} memasuki medan!`, def.color);
+    emitMatchHook(match, 'onBossAppear', bossPayload(enemy, match));
+  }
   return enemy;
 }
 
@@ -671,8 +908,11 @@ function placeEnemyAt(match, enemy, traveled) {
     const dist = Math.hypot(b.x - a.x, b.y - a.y);
     if (remaining <= dist) {
       const t = dist ? remaining / dist : 1;
-      enemy.x = a.x + (b.x - a.x) * t;
-      enemy.y = a.y + (b.y - a.y) * t;
+      const flankOffset = enemy.lane === 'flank' ? 10 : enemy.lane === 'twin' ? -10 : 0;
+      const nx = dist ? -(b.y - a.y) / dist : 0;
+      const ny = dist ? (b.x - a.x) / dist : 0;
+      enemy.x = a.x + (b.x - a.x) * t + nx * flankOffset;
+      enemy.y = a.y + (b.y - a.y) * t + ny * flankOffset;
       enemy.pathIndex = i;
       enemy.angle = Math.atan2(b.y - a.y, b.x - a.x);
       return;
@@ -698,6 +938,14 @@ export function waveDefenseNextWave(match) {
   match.spawnCursor = 0;
   match.spawnQueue = buildWaveQueue(match);
   match.prepTimer = 0;
+  if (match.usesDifficultyMatrix) {
+    match.difficultyScaling = computeDefenseScaling(match.difficulty, {
+      wave: match.wave,
+      mutators: match.mutators,
+      towersBuilt: match.towers.length,
+      mode: match.mode,
+    });
+  }
   if (match.mode === 'infinitower') {
     match.tier = infinitowerTierFor(match.wave);
     const chapter = spiralStoryForTier(match.tier);
@@ -711,14 +959,31 @@ export function waveDefenseNextWave(match) {
   const def = waveDefFor(match);
   const prefix = match.mode === 'infinitower' ? `INFINITOWER ${match.wave}` : match.endless ? 'TANPA AKHIR' : 'GELOMBANG';
   pushText(match, `${prefix} ${match.wave} — ${def?.label || '?'}`, '#ffd78d');
+  emitMatchHook(match, 'onWaveStart', { wave: match.wave, queueLength: match.spawnQueue.length });
   return true;
+}
+
+function towerBuildCost(match, def) {
+  if (!def) return 0;
+  if (match?.sandbox?.freeUpgrades || match?.sandbox?.infiniteAsh) return 0;
+  if (match?.usesDifficultyMatrix) {
+    return scaleTowerCost(def.cost, match.difficulty, {
+      wave: Math.max(1, match.wave),
+      mutators: match.mutators,
+      towersBuilt: match.towers.length,
+      mode: match.mode,
+    });
+  }
+  return def.cost;
 }
 
 export function waveDefenseBuild(match, slotIndex, towerId = match?.buildTowerId) {
   if (!match || match.phase === 'ended') return null;
   const slot = match.slots[Number(slotIndex)];
-  const def = WAVE_DEFENSE_TOWER_BY_ID[towerId];
-  if (!slot || !def || slot.towerId !== null || match.gold < def.cost) return null;
+  const def = resolveTowerDef(towerId);
+  if (!slot || !def || slot.towerId !== null) return null;
+  const cost = towerBuildCost(match, def);
+  if (match.gold < cost && !match.sandbox?.infiniteAsh) return null;
   const tower = {
     id: match.nextId++,
     towerId: def.id,
@@ -726,15 +991,23 @@ export function waveDefenseBuild(match, slotIndex, towerId = match?.buildTowerId
     x: slot.x,
     y: slot.y,
     level: 1,
-    cooldown: 0.15,
+    branch: null,
+    cooldown: match.sandbox?.zeroCooldowns ? 0 : 0.15,
     disabled: 0,
-    invested: def.cost,
+    invested: cost,
     shots: 0,
+    recoil: 0,
+    muzzleFlash: 0,
+    rampStacks: 0,
+    solarStacks: 0,
+    lastTargetId: null,
     angle: -Math.PI / 2,
+    totalDamage: 0,
+    kills: 0,
   };
   slot.towerId = tower.id;
   match.towers.push(tower);
-  match.gold -= def.cost;
+  if (!match.sandbox?.infiniteAsh) match.gold -= cost;
   match.stats.towersBuilt += 1;
   match.selectedSlot = slot.index;
   pushText(match, `${def.name} dibangun di pos ${slot.index + 1}.`, def.color);
@@ -748,33 +1021,55 @@ function selectedTower(match) {
   return match.towers.find((tower) => tower.id === slot.towerId) || null;
 }
 
-export function waveDefenseUpgradeCost(tower) {
-  const def = WAVE_DEFENSE_TOWER_BY_ID[tower?.towerId];
+export function waveDefenseUpgradeCost(tower, match = null) {
+  const def = resolveTowerDef(tower?.towerId);
   if (!def || !tower || tower.level >= WAVE_DEFENSE_MAX_TOWER_LEVEL) return 0;
-  return Math.round(def.cost * (tower.level === 1 ? 0.9 : 1.35));
+  if (match?.sandbox?.freeUpgrades) return 0;
+  const costScale = match?.usesDifficultyMatrix
+    ? computeDefenseScaling(match.difficulty, { wave: Math.max(1, match.wave), mutators: match.mutators, towersBuilt: match.towers.length }).towerCostScale
+    : 1;
+  if (DEFENSE_TOWER_BY_ID[def.id] && !WAVE_DEFENSE_TOWER_BY_ID[def.id]) {
+    return computeDefenseUpgradeCost(tower, def, costScale);
+  }
+  return Math.round(def.cost * (tower.level === 1 ? 0.9 : 1.35) * costScale);
 }
 
-export function waveDefenseSellValue(tower) {
-  return Math.floor((tower?.invested || 0) * 0.62);
+export function waveDefenseSellValue(tower, match = null) {
+  if (!tower) return 0;
+  if (match?.usesDifficultyMatrix) {
+    const rate = clamp((match.difficultyScaling?.sellRefundRate ?? 0.75) + (match._sellBonus || 0), 0.35, 0.95);
+    return Math.floor((tower.invested || 0) * rate);
+  }
+  return Math.floor((tower.invested || 0) * (0.62 + (match?._sellBonus || 0)));
 }
 
-export function waveDefenseUpgrade(match) {
+export function waveDefenseUpgrade(match, branch = null) {
   const tower = selectedTower(match);
   if (!tower || tower.level >= WAVE_DEFENSE_MAX_TOWER_LEVEL) return null;
-  const cost = waveDefenseUpgradeCost(tower);
-  if (match.gold < cost) return null;
-  match.gold -= cost;
+  const cost = waveDefenseUpgradeCost(tower, match);
+  if (match.gold < cost && !match.sandbox?.infiniteAsh) return null;
+  if (!match.sandbox?.infiniteAsh) match.gold -= cost;
   tower.invested += cost;
   tower.level += 1;
-  pushText(match, `Menara naik ke level ${tower.level}.`, '#f2cf86');
+  if (tower.level >= 3 && (branch === 'A' || branch === 'B')) {
+    tower.branch = branch;
+  } else if (tower.level >= 3 && !tower.branch && DEFENSE_TOWER_BY_ID[tower.towerId]) {
+    tower.branch = 'A';
+  }
+  const branchName = tower.branch ? DEFENSE_TOWER_BY_ID[tower.towerId]?.branches?.[tower.branch]?.name : null;
+  pushText(match, branchName ? `Menara naik ke Tier 3: ${branchName}.` : `Menara naik ke level ${tower.level}.`, '#f2cf86');
   updateScore(match);
   return tower;
+}
+
+export function waveDefenseUpgradeBranch(match, branch = 'A') {
+  return waveDefenseUpgrade(match, branch === 'B' ? 'B' : 'A');
 }
 
 export function waveDefenseSell(match) {
   const tower = selectedTower(match);
   if (!tower) return 0;
-  const refund = waveDefenseSellValue(tower);
+  const refund = waveDefenseSellValue(tower, match);
   match.gold += refund;
   const slot = match.slots[tower.slot];
   if (slot) slot.towerId = null;
@@ -793,14 +1088,15 @@ export function waveDefenseSelect(match, slotIndex) {
 }
 
 export function waveDefenseSelectTower(match, towerId) {
-  if (!match || !WAVE_DEFENSE_TOWER_BY_ID[towerId]) return false;
+  if (!match || !resolveTowerDef(towerId)) return false;
   match.buildTowerId = towerId;
   return true;
 }
 
 export function waveDefenseSetSpeed(match, speed) {
   if (!match) return false;
-  match.speed = clamp(Math.round(asNumber(speed, 1)), 1, 3);
+  const maxSpeed = match.sandbox ? 4 : 3;
+  match.speed = clamp(asNumber(speed, 1), match.sandbox ? 0 : 1, maxSpeed);
   return true;
 }
 
@@ -815,84 +1111,211 @@ export function waveDefenseSetParticleScale(match, scale) {
   return true;
 }
 
-function towerStats(tower) {
-  const def = WAVE_DEFENSE_TOWER_BY_ID[tower.towerId];
-  const level = tower.level - 1;
-  return {
-    ...def,
-    damage: def.damage * Math.pow(1.48, level) * (1 + (tower.buffDamage || 0)),
-    rate: def.rate * Math.pow(1.1, level) * (1 + (tower.buffRate || 0)),
-    range: def.range * (1 + level * 0.055),
-    splash: def.splash ? def.splash * (1 + level * 0.08) : 0,
-  };
+// ── Sandbox bridge helpers (Slice 3) ───────────────────────────────────────
+export function waveDefenseSpawnNow(match, typeId, count = 1, { traveled = 0, elite = false, lane = 'main' } = {}) {
+  if (!match) return [];
+  const spawned = [];
+  const n = Math.max(1, Math.min(100, Math.floor(asNumber(count, 1))));
+  for (let i = 0; i < n; i += 1) {
+    const e = spawnEnemy(match, typeId, Math.max(0, traveled - i * 10), { elite, lane });
+    if (e) spawned.push(e);
+  }
+  return spawned;
 }
 
-// Banners do not shoot; they buff every damage tower inside their radius.
-// Recomputed each tick so selling or losing a banner never leaves stale buffs.
+export function waveDefenseClearEnemies(match) {
+  if (!match) return 0;
+  const count = match.enemies.length;
+  match.enemies.length = 0;
+  match.splitQueue.length = 0;
+  match.projectiles.length = 0;
+  return count;
+}
+
+export function waveDefenseJumpToWave(match, waveNumber) {
+  if (!match) return false;
+  const target = clamp(Math.floor(asNumber(waveNumber, 1)), 1, match.totalWaves);
+  match.enemies.length = 0;
+  match.splitQueue.length = 0;
+  match.projectiles.length = 0;
+  match.wave = target - 1;
+  match.phase = 'prep';
+  match.prepTimer = 0;
+  return waveDefenseNextWave(match);
+}
+
+export function waveDefenseRelocateTower(match, fromSlot, toSlot) {
+  if (!match) return null;
+  const src = match.slots[Number(fromSlot)];
+  const dst = match.slots[Number(toSlot)];
+  if (!src || !dst || src.towerId === null || dst.towerId !== null) return null;
+  const tower = match.towers.find((t) => t.id === src.towerId);
+  if (!tower) return null;
+  src.towerId = null;
+  dst.towerId = tower.id;
+  tower.slot = dst.index;
+  tower.x = dst.x;
+  tower.y = dst.y;
+  match.selectedSlot = dst.index;
+  return tower;
+}
+
+export function waveDefenseWipeTowers(match) {
+  if (!match) return 0;
+  const count = match.towers.length;
+  match.towers.length = 0;
+  match.summons.length = 0;
+  for (const slot of match.slots) slot.towerId = null;
+  match.selectedSlot = -1;
+  return count;
+}
+
+export function waveDefenseSetTowerBranch(match, slotIndex, level = 3, branch = 'A') {
+  if (!match) return null;
+  const slot = match.slots[Number(slotIndex)];
+  if (!slot || slot.towerId === null) return null;
+  const tower = match.towers.find((t) => t.id === slot.towerId);
+  if (!tower) return null;
+  tower.level = clamp(Math.floor(level), 1, WAVE_DEFENSE_MAX_TOWER_LEVEL);
+  tower.branch = tower.level >= 3 ? (branch === 'B' ? 'B' : 'A') : null;
+  return tower;
+}
+
+function towerStats(tower, match = null) {
+  const legacy = WAVE_DEFENSE_TOWER_BY_ID[tower.towerId];
+  if (legacy) {
+    const level = tower.level - 1;
+    const dmgScale = match?.usesDifficultyMatrix ? (match.difficultyScaling?.towerDamageScale || 1) : 1;
+    return {
+      ...legacy,
+      damage: legacy.damage * Math.pow(1.48, level) * (1 + (tower.buffDamage || 0)) * dmgScale,
+      rate: legacy.rate * Math.pow(1.1, level) * (1 + (tower.buffRate || 0)),
+      range: legacy.range * (1 + level * 0.055) * (1 + (tower.buffRange || 0)),
+      splash: legacy.splash ? legacy.splash * (1 + level * 0.08) : 0,
+    };
+  }
+  const def = DEFENSE_TOWER_BY_ID[tower.towerId];
+  if (!def) return null;
+  const stats = computeDefenseTowerStats(tower, def);
+  if (match?.usesDifficultyMatrix && match.difficultyScaling?.towerDamageScale) {
+    stats.damage *= match.difficultyScaling.towerDamageScale;
+  }
+  return stats;
+}
+
+// Banners & Bell of Vigil do not shoot; they buff every damage tower inside their radius.
+// Recomputed each tick so selling or losing a support tower never leaves stale buffs.
 export function waveDefenseRefreshAuras(match) {
   if (!match) return match;
+  let sellBonus = 0;
   for (const tower of match.towers) {
     tower.buffDamage = 0;
     tower.buffRate = 0;
+    tower.buffRange = 0;
+    tower.silenceResist = 0;
+    const stats = towerStats(tower);
+    if (stats?.sellBonus) sellBonus += stats.sellBonus;
   }
+  match._sellBonus = Math.min(0.25, sellBonus);
+
   for (const banner of match.towers) {
-    const aura = WAVE_DEFENSE_TOWER_BY_ID[banner.towerId]?.aura;
-    if (!aura) continue;
-    const radius2 = aura.radius * aura.radius;
+    if (banner.disabled > 0) continue;
+    const stats = towerStats(banner);
+    const aura = stats?.aura;
+    const auraRange = stats?.auraRange || 0;
+    if (!aura && !auraRange) continue;
+    const radius = aura?.radius || stats.range || 140;
+    const radius2 = radius * radius;
+    const isLegacy = !!WAVE_DEFENSE_TOWER_BY_ID[banner.towerId];
     for (const tower of match.towers) {
-      if (tower === banner || !WAVE_DEFENSE_TOWER_BY_ID[tower.towerId]?.damage) continue;
+      if (tower === banner) continue;
+      const tDef = resolveTowerDef(tower.towerId);
+      if (!tDef?.damage && !stats?.silenceResist) continue;
       const dx = tower.x - banner.x;
       const dy = tower.y - banner.y;
       if (dx * dx + dy * dy > radius2) continue;
-      tower.buffDamage += aura.damage * banner.level;
-      tower.buffRate += aura.rate * banner.level;
+      if (aura) {
+        tower.buffDamage += isLegacy ? aura.damage * banner.level : aura.damage;
+        tower.buffRate += isLegacy ? aura.rate * banner.level : aura.rate;
+      }
+      if (auraRange > 0) tower.buffRange = Math.max(tower.buffRange, auraRange);
+      if (stats?.silenceResist) tower.silenceResist = Math.max(tower.silenceResist, stats.silenceResist);
     }
   }
   return match;
 }
 
-// Hourglass towers project a slow field instead of shooting. Recomputed from
-// the live tower list each tick, so selling or silencing one stops it at once.
+// Hourglass slow fields & Reveal Lantern true-sight fields.
 export function waveDefenseRefreshFields(match) {
   if (!match) return match;
+  let hasField = false;
   for (const enemy of match.enemies) {
     enemy.fieldSlow = 0;
     enemy.burnDps = 0;
   }
   for (const tower of match.towers) {
     if (tower.disabled > 0) continue;
-    const field = WAVE_DEFENSE_TOWER_BY_ID[tower.towerId]?.field;
-    if (!field) continue;
-    const radius2 = field.radius * field.radius;
-    const slow = field.slow ? Math.min(0.6, field.slow * tower.level) : 0;
-    const burn = field.dps ? field.dps * tower.level : 0;
-    for (const enemy of match.enemies) {
-      if (enemy.dead) continue;
-      const dx = enemy.x - tower.x;
-      const dy = enemy.y - tower.y;
-      if (dx * dx + dy * dy > radius2) continue;
-      if (slow > 0) enemy.fieldSlow = Math.max(enemy.fieldSlow, slow);
-      if (burn > 0) enemy.burnDps = Math.max(enemy.burnDps, burn);
+    const stats = towerStats(tower);
+    if (stats?.field || stats?.revealRadius > 0) {
+      hasField = true;
+      break;
+    }
+  }
+  if (!hasField) return match;
+
+  for (const tower of match.towers) {
+    if (tower.disabled > 0) continue;
+    const stats = towerStats(tower);
+    const field = stats?.field;
+    if (field) {
+      const radius2 = field.radius * field.radius;
+      const slow = field.slow ? Math.min(0.6, field.slow * tower.level) : 0;
+      const burn = field.dps ? field.dps * tower.level : 0;
+      for (const enemy of match.enemies) {
+        if (enemy.dead) continue;
+        const dx = enemy.x - tower.x;
+        const dy = enemy.y - tower.y;
+        if (dx * dx + dy * dy > radius2) continue;
+        if (slow > 0) enemy.fieldSlow = Math.max(enemy.fieldSlow, slow);
+        if (burn > 0) enemy.burnDps = Math.max(enemy.burnDps, burn);
+      }
+    }
+    if (stats?.revealRadius > 0) {
+      const r2 = stats.revealRadius * stats.revealRadius;
+      for (const enemy of match.enemies) {
+        if (enemy.dead || !enemy.stealth) continue;
+        const dx = enemy.x - tower.x;
+        const dy = enemy.y - tower.y;
+        if (dx * dx + dy * dy <= r2) {
+          enemy.revealedTimer = Math.max(enemy.revealedTimer || 0, 0.45);
+        }
+      }
     }
   }
   return match;
 }
 
-// The whole damage pipeline in one pure step: lantern mark bonus, then armour
-// (magic ignores three quarters of it, forge shred strips a flat chunk), any
-// herald armour aura, and finally an enemy's own magic resistance.
-export function waveDefenseIncomingDamage(amount, enemy, { magic = false } = {}) {
+// The whole damage pipeline in one pure step: lantern mark bonus, flat physical DR,
+// armour (magic ignores 75%, armorPen pierces up to armorPen fraction, forge shred strips flat),
+// herald armour aura, and an enemy's own magic resistance.
+export function waveDefenseIncomingDamage(amount, enemy, { magic = false, armorPen = 0 } = {}) {
   if (!enemy) return 0;
-  const raw = Math.max(1, Number(amount) || 1) * (enemy.markTimer > 0 ? 1.2 : 1);
+  const markBonus = enemy.markBonus || 0.2;
+  let raw = Math.max(1, Number(amount) || 1) * (enemy.markTimer > 0 ? (1 + markBonus) : 1);
+  if (!magic && enemy.flatPhysDr > 0) {
+    const effectiveDr = enemy.flatPhysDr * (1 - clamp(armorPen, 0, 1));
+    raw = Math.max(1, raw - effectiveDr);
+  }
   const shred = enemy.shredTimer > 0 ? (enemy.shred || 0) : 0;
-  const base = (magic ? (enemy.armor || 0) * 0.25 : (enemy.armor || 0)) - shred;
+  const baseArmor = (enemy.armor || 0) * (1 - clamp(armorPen, 0, 1));
+  const base = (magic ? baseArmor * 0.25 : baseArmor) - shred;
   const armor = Math.min(0.85, Math.max(0, base) + (enemy.armorBonus || 0) * (magic ? 0.5 : 1));
   const resist = magic ? Math.min(0.8, enemy.magicResist || 0) : 0;
   return Math.max(1, raw * (1 - armor) * (1 - resist));
 }
 
-export function waveDefenseTowerStats(tower) {
-  return tower ? towerStats(tower) : null;
+export function waveDefenseTowerStats(tower, match = null) {
+  return tower ? towerStats(tower, match) : null;
 }
 
 // Public wrapper so death-triggered mechanics (split, blind, bounty) can be
@@ -907,6 +1330,7 @@ function nearestTarget(match, tower, range) {
   const range2 = range * range;
   for (const enemy of match.enemies) {
     if (enemy.dead) continue;
+    if (enemy.stealth && !(enemy.revealedTimer > 0)) continue;
     const dx = enemy.x - tower.x;
     const dy = enemy.y - tower.y;
     if (dx * dx + dy * dy > range2) continue;
@@ -948,19 +1372,106 @@ function addParticles(match, x, y, baseCount, color, { speed = 72, spread = TAU,
   }
 }
 
-function damageEnemy(match, enemy, amount, { magic = false, source = null } = {}) {
-  if (!enemy || enemy.dead) return 0;
-  let dealt = waveDefenseIncomingDamage(amount, enemy, { magic });
-  let absorbed = 0;
-  if (enemy.ward > 0) {
-    absorbed = Math.min(enemy.ward, dealt);
-    enemy.ward -= absorbed;
-    dealt -= absorbed;
+function recordTelemetryHit(match, tower, effectiveDamage, overkill, killed) {
+  if (!match?.telemetry) return;
+  match.telemetry.totalDamage += effectiveDamage;
+  match.telemetry.overkillDamage += overkill;
+  if (killed) match.telemetry.kills += 1;
+  if (tower) {
+    tower.totalDamage = (tower.totalDamage || 0) + effectiveDamage;
+    if (killed) tower.kills = (tower.kills || 0) + 1;
+    let entry = match.telemetry.byTower[tower.id];
+    if (!entry) {
+      entry = { id: tower.id, towerId: tower.towerId, slot: tower.slot, totalDamage: 0, kills: 0, overkillDamage: 0 };
+      match.telemetry.byTower[tower.id] = entry;
+    }
+    entry.totalDamage += effectiveDamage;
+    entry.overkillDamage += overkill;
+    if (killed) entry.kills += 1;
   }
-  match.stats.damage += dealt + absorbed;
+}
+
+function advanceBossPhaseIfNeeded(match, enemy) {
+  if (!enemy?.boss || enemy.dead) return;
+  const hpRatio = enemy.hp / Math.max(1, enemy.maxHp);
+  const nextPhase = hpRatio <= 0.33 && enemy.maxPhases >= 3
+    ? 3
+    : hpRatio <= 0.66 && enemy.maxPhases >= 2
+      ? 2
+      : enemy.phase;
+
+  while (enemy.phase < nextPhase) {
+    enemy.phase += 1;
+    const ability = enemy.bossAbility;
+    if (ability?.type === 'shed_plates') {
+      enemy.armor = Math.max(0, enemy.armor - (ability.armorDrop || 0.12));
+      enemy.speed *= 1 + (ability.speedBoost || 0.18);
+      const count = ability.spawnCount || 3;
+      for (let i = 0; i < count; i += 1) {
+        match.splitQueue.push({ type: ability.spawnType || 'cinder_mite', traveled: Math.max(0, enemy.traveled - 12 - i * 8) });
+      }
+      addEffect(match, enemy.x, enemy.y, 44, '#ff7a45', 0.45);
+    }
+    if (match.usesDifficultyMatrix && match.difficultyScaling?.bossSpawnsAdds) {
+      for (let i = 0; i < 2; i += 1) {
+        match.splitQueue.push({ type: match.useDefenseRoster ? 'cinder_mite' : 'ashen_ghoul', traveled: Math.max(0, enemy.traveled - 14 - i * 8) });
+      }
+    }
+    if (match.usesDifficultyMatrix && match.difficultyScaling?.bossTowerDisrupt && match.towers.length > 0) {
+      let nearest = null;
+      let nearestDist = Infinity;
+      for (const tower of match.towers) {
+        const d = Math.hypot(tower.x - enemy.x, tower.y - enemy.y);
+        if (d < nearestDist) { nearestDist = d; nearest = tower; }
+      }
+      if (nearest) {
+        const dur = 2.2 * (1 - (nearest.silenceResist || 0));
+        nearest.disabled = Math.max(nearest.disabled || 0, dur);
+        addEffect(match, nearest.x, nearest.y, 26, '#c77dff', 0.4);
+      }
+    }
+    pushText(match, `${enemy.name} memasuki Fase ${enemy.phase}!`, enemy.color);
+    emitMatchHook(match, 'onBossPhase', bossPayload(enemy, match), enemy.phase);
+  }
+}
+
+function damageEnemy(match, enemy, amount, { magic = false, armorPen = 0, source = null, tower = null, revealedBySplash = false, stunBonus = 1 } = {}) {
+  if (!enemy || enemy.dead) return 0;
+  let scaledAmount = amount;
+  if (stunBonus > 1 && (enemy.stunTimer > 0 || enemy.armor >= 0.25)) {
+    scaledAmount *= stunBonus;
+  }
+  const rawDealt = waveDefenseIncomingDamage(scaledAmount, enemy, { magic, armorPen });
+  let dealt = rawDealt;
+  let absorbed = 0;
+  enemy.hitFlash = 0.14;
+  if (revealedBySplash && enemy.stealth) {
+    enemy.revealedTimer = Math.max(enemy.revealedTimer || 0, 1.5);
+  }
+
+  if (enemy.ward > 0) {
+    const wardAbsorb = Math.min(enemy.ward, dealt);
+    enemy.ward -= wardAbsorb;
+    dealt -= wardAbsorb;
+    absorbed += wardAbsorb;
+  }
+
+  if (enemy.barrier > 0 && dealt > 0) {
+    const barrierAbsorb = Math.min(enemy.barrier, dealt);
+    enemy.barrier -= barrierAbsorb;
+    enemy.barrierDelay = 2.4;
+    dealt -= barrierAbsorb;
+    absorbed += barrierAbsorb;
+  }
+
+  const hpBefore = Math.max(0, enemy.hp);
   enemy.hp -= dealt;
+  const effectiveHit = Math.min(hpBefore, dealt) + absorbed;
+  const overkill = Math.max(0, dealt - hpBefore);
+  match.stats.damage += dealt + absorbed;
+
   if (enemy.hp <= 0) {
-    const def = WAVE_DEFENSE_ENEMY_BY_ID[enemy.type];
+    const def = resolveEnemyDef(enemy.type);
     // A Revenant (or the Iron Choir) gets one second wind before the kill counts.
     if (def?.revive && !enemy.revived) {
       enemy.revived = true;
@@ -981,25 +1492,47 @@ function damageEnemy(match, enemy, amount, { magic = false, source = null } = {}
       return dealt;
     }
     enemy.dead = true;
+    recordTelemetryHit(match, tower, effectiveHit, overkill, true);
     const bounty = Math.round(enemy.bounty * (1 + (enemy.tithe || 0)));
     match.gold += bounty;
     match.stats.goldEarned += bounty;
     match.stats.kills += 1;
+
+    // Soul Forge bonus Ash on kills inside refinery aura
+    for (const t of match.towers) {
+      if (t.disabled > 0) continue;
+      const tStats = towerStats(t, match);
+      if (tStats?.econ?.killBonusAsh > 0) {
+        const r = tStats.econ.auraRadius || tStats.range || 132;
+        if (Math.hypot(t.x - enemy.x, t.y - enemy.y) <= r) {
+          match.gold += tStats.econ.killBonusAsh;
+          match.stats.goldEarned += tStats.econ.killBonusAsh;
+        }
+      }
+    }
     if (def?.split && !enemy.summoned) {
-      for (let i = 0; i < (def.splitCount || 2); i += 1) {
+      const minSplit = def.splitCount || 2;
+      const maxSplit = def.splitMaxCount || minSplit;
+      const count = maxSplit > minSplit
+        ? minSplit + Math.floor((match.rng ? match.rng() : 0.5) * (maxSplit - minSplit + 1))
+        : minSplit;
+      for (let i = 0; i < count; i += 1) {
         match.splitQueue.push({ type: def.split, traveled: Math.max(0, enemy.traveled - 6 - i * 4) });
       }
     }
     if (enemy.deathBlind) {
-      for (const tower of match.towers) {
-        if (Math.hypot(tower.x - enemy.x, tower.y - enemy.y) > enemy.deathBlind.radius) continue;
-        tower.disabled = Math.max(tower.disabled || 0, enemy.deathBlind.duration);
+      for (const t of match.towers) {
+        if (Math.hypot(t.x - enemy.x, t.y - enemy.y) > enemy.deathBlind.radius) continue;
+        const dur = enemy.deathBlind.duration * (1 - (t.silenceResist || 0));
+        t.disabled = Math.max(t.disabled || 0, dur);
       }
       addEffect(match, enemy.x, enemy.y, enemy.deathBlind.radius, '#ffe19a', 0.4);
     }
     if (enemy.boss) {
       match.stats.bossesDown += 1;
-      pushText(match, `${enemy.name} gugur! +${bounty} emas`, '#ffd166');
+      const killBounty = Math.round(enemy.bounty * (1 + (enemy.tithe || 0)));
+      pushText(match, `${enemy.name} gugur! +${killBounty} emas`, '#ffd166');
+      emitMatchHook(match, 'onBossDefeat', bossPayload(enemy, match));
     }
     addEffect(match, enemy.x, enemy.y, enemy.boss ? 55 : 20, enemy.color, 0.45);
     addParticles(match, enemy.x, enemy.y, enemy.boss ? 28 : 9, enemy.color, {
@@ -1009,21 +1542,75 @@ function damageEnemy(match, enemy, amount, { magic = false, source = null } = {}
       glow: true,
     });
     if (source?.healCastle) healCastle(match, source.healCastle);
+  } else {
+    recordTelemetryHit(match, tower, effectiveHit, 0, false);
+    if (enemy.halfHpBlink > 0 && !enemy.halfHpBlinked && enemy.hp <= enemy.maxHp * 0.5 && !(enemy.phaseAnchoredTimer > 0)) {
+      enemy.halfHpBlinked = true;
+      enemy.traveled += enemy.halfHpBlink;
+      placeEnemyAt(match, enemy, enemy.traveled);
+      addEffect(match, enemy.x, enemy.y, 18, '#c08cff', 0.3);
+    }
+    if (enemy.boss) advanceBossPhaseIfNeeded(match, enemy);
   }
-  return dealt;
+  return rawDealt;
 }
 
 function healCastle(match, amount) {
   match.castle.hp = Math.min(match.castle.maxHp, match.castle.hp + amount);
 }
 
+// Fixed-size trail buffer helper to avoid per-frame array allocations.
+const PROJECTILE_TRAIL_MAX = 5;
+function pushProjectileTrail(p) {
+  if (!p.trail) p.trail = [];
+  if (p.trail.length < PROJECTILE_TRAIL_MAX) {
+    p.trail.push({ x: p.x, y: p.y });
+  } else {
+    const recycled = p.trail.shift();
+    recycled.x = p.x;
+    recycled.y = p.y;
+    p.trail.push(recycled);
+  }
+}
+
 function fireTower(match, tower, target, stats) {
   tower.angle = Math.atan2(target.y - tower.y, target.x - tower.x);
   tower.shots += 1;
   tower.recoil = 1;
-  let base = stats.damage;
-  if (stats.shape === 'sniper' && tower.shots % 4 === 0) base *= 2.25;
+  tower.muzzleFlash = 0.09;
+
+  if (tower.lastTargetId === target.id) {
+    if (stats.rampMax > 0) {
+      tower.rampStacks = Math.min(stats.rampMax, (tower.rampStacks || 0) + (stats.rampPerShot || 0.08));
+    }
+    if (stats.solarRampMax > 0) {
+      tower.solarStacks = Math.min(stats.solarRampMax, (tower.solarStacks || 0) + 0.2);
+    }
+  } else {
+    tower.lastTargetId = target.id;
+    tower.rampStacks = 0;
+    tower.solarStacks = 0;
+  }
+
+  let damage = stats.damage * (1 + (tower.solarStacks || 0));
+  if (stats.shape === 'sniper' && tower.shots % 4 === 0) damage *= 2.25;
+  if (stats.heavyBonus > 1 && (target.boss || target.armor >= 0.22)) damage *= stats.heavyBonus;
+  if (stats.execute && target.hp / target.maxHp <= stats.execute) damage *= stats.executeBonus || 2;
   if (stats.healCastle) healCastle(match, stats.healCastle);
+
+  // Point-blank ground AoE (Quake Hammer) slams immediately without projectile travel
+  if (stats.pbaoe) {
+    for (const enemy of match.enemies) {
+      if (enemy.dead || enemy.aerial) continue;
+      if (Math.hypot(enemy.x - tower.x, enemy.y - tower.y) <= (stats.splash || stats.range)) {
+        damageEnemy(match, enemy, damage, { magic: stats.magic, armorPen: stats.armorPen || 0, tower, revealedBySplash: true, stunBonus: stats.stunBonus || 1 });
+        applyStatus(match, enemy, stats);
+      }
+    }
+    addEffect(match, tower.x, tower.y, stats.splash || stats.range, stats.color, 0.34);
+    return;
+  }
+
   addParticles(match, tower.x + Math.cos(tower.angle) * 14, tower.y - 6 + Math.sin(tower.angle) * 14, 3, stats.color, {
     speed: 62,
     spread: 0.7,
@@ -1032,82 +1619,80 @@ function fireTower(match, tower, target, stats) {
     life: 0.24,
     glow: true,
   });
-  // Twin ballistas loose one bolt per distinct target in range.
-  const shots = Math.max(1, Math.floor(stats.multiShot || 1));
+  // Twin ballistas (multiShot) fire at distinct in-range targets; spread multishot looses parallel bolts.
+  const distinctShots = Math.max(1, Math.floor(stats.multiShot || 1));
   const targets = [target];
-  if (shots > 1) {
+  if (distinctShots > 1) {
     for (const other of match.enemies) {
-      if (targets.length >= shots) break;
+      if (targets.length >= distinctShots) break;
       if (other.dead || targets.includes(other)) continue;
       if (Math.hypot(other.x - tower.x, other.y - tower.y) > stats.range) continue;
       targets.push(other);
     }
   }
+  const spreadShots = Math.max(1, Math.floor(stats.multishot || 1));
   for (const shotTarget of targets) {
-    let damage = base;
-    if (stats.execute && shotTarget.hp / shotTarget.maxHp <= stats.execute) damage *= stats.executeBonus || 2;
-    launchProjectile(match, tower, shotTarget, stats, damage);
+    let shotDmg = damage;
+    if (distinctShots > 1 && stats.execute && shotTarget.hp / shotTarget.maxHp <= stats.execute) {
+      shotDmg = stats.damage * (stats.executeBonus || 2);
+    }
+    for (let s = 0; s < spreadShots; s += 1) {
+      const spreadOffset = spreadShots > 1 ? (s - (spreadShots - 1) / 2) * 8 : 0;
+      const payload = {
+        x: tower.x + Math.cos(tower.angle + Math.PI / 2) * spreadOffset,
+        y: tower.y - 9 + Math.sin(tower.angle + Math.PI / 2) * spreadOffset,
+        lastX: tower.x,
+        lastY: tower.y - 9,
+        trail: [{ x: tower.x, y: tower.y - 9 }],
+        target: shotTarget,
+        tower,
+        speed: stats.projectileSpeed || 500,
+        damage: shotDmg,
+        splash: stats.splash || 0,
+        magic: !!stats.magic,
+        armorPen: stats.armorPen || 0,
+        slow: stats.slow || 1,
+        slowTime: stats.slowTime || 0,
+        poison: stats.poison || 0,
+        poisonTime: stats.poisonTime || 0,
+        mark: stats.mark || 0,
+        markBonus: stats.markBonus || 0.2,
+        stun: stats.stun || 0,
+        shred: stats.shred || 0,
+        shredTime: stats.shredTime || 0,
+        chain: stats.chain || 0,
+        pierce: stats.pierce || 0,
+        tithe: stats.tithe || 0,
+        pullBack: stats.pullBack || 0,
+        anchorLock: stats.anchorLock || 0,
+        stunBonus: stats.stunBonus || 1,
+        color: stats.color,
+        element: stats.element || 'kinetic',
+        shape: stats.shape,
+        life: 2.6,
+      };
+      if (match.projectiles.length >= WAVE_DEFENSE_MAX_PROJECTILES) {
+        impactProjectile(match, { ...payload, x: shotTarget.x, y: shotTarget.y });
+      } else {
+        match.projectiles.push(payload);
+      }
+    }
   }
-}
-
-function launchProjectile(match, tower, target, stats, damage) {
-  if (match.projectiles.length >= WAVE_DEFENSE_MAX_PROJECTILES) {
-    impactProjectile(match, {
-      target,
-      damage,
-      splash: stats.splash || 0,
-      magic: stats.magic,
-      slow: stats.slow,
-      slowTime: stats.slowTime,
-      poison: stats.poison,
-      poisonTime: stats.poisonTime,
-      mark: stats.mark || 0,
-      stun: stats.stun || 0,
-      shred: stats.shred || 0,
-      shredTime: stats.shredTime || 0,
-      chain: stats.chain || 0,
-      pierce: stats.pierce || 0,
-      tithe: stats.tithe || 0,
-      x: target.x,
-      y: target.y,
-      color: stats.color,
-    });
-    return;
-  }
-  match.projectiles.push({
-    x: tower.x,
-    y: tower.y - 9,
-    lastX: tower.x,
-    lastY: tower.y - 9,
-    target,
-    speed: stats.projectileSpeed || 500,
-    damage,
-    splash: stats.splash || 0,
-    magic: !!stats.magic,
-    slow: stats.slow || 1,
-    slowTime: stats.slowTime || 0,
-    poison: stats.poison || 0,
-    poisonTime: stats.poisonTime || 0,
-    mark: stats.mark || 0,
-    stun: stats.stun || 0,
-    shred: stats.shred || 0,
-    shredTime: stats.shredTime || 0,
-    chain: stats.chain || 0,
-    pierce: stats.pierce || 0,
-    tithe: stats.tithe || 0,
-    color: stats.color,
-    shape: stats.shape,
-    life: 2.6,
-  });
 }
 
 function impactProjectile(match, projectile) {
-  const { target } = projectile;
+  const { target, tower } = projectile;
   if (projectile.splash > 0) {
     for (const enemy of match.enemies) {
       if (enemy.dead) continue;
       if (Math.hypot(enemy.x - projectile.x, enemy.y - projectile.y) <= projectile.splash) {
-        damageEnemy(match, enemy, projectile.damage, { magic: projectile.magic });
+        damageEnemy(match, enemy, projectile.damage, {
+          magic: projectile.magic,
+          armorPen: projectile.armorPen || 0,
+          tower,
+          revealedBySplash: true,
+          stunBonus: projectile.stunBonus || 1,
+        });
         applyStatus(match, enemy, projectile);
       }
     }
@@ -1119,7 +1704,12 @@ function impactProjectile(match, projectile) {
       glow: true,
     });
   } else if (target && !target.dead) {
-    damageEnemy(match, target, projectile.damage, { magic: projectile.magic });
+    damageEnemy(match, target, projectile.damage, {
+      magic: projectile.magic,
+      armorPen: projectile.armorPen || 0,
+      tower,
+      stunBonus: projectile.stunBonus || 1,
+    });
     applyStatus(match, target, projectile);
     addEffect(match, target.x, target.y, 10, projectile.color, 0.2);
     addParticles(match, target.x, target.y, 4, projectile.color, {
@@ -1146,15 +1736,17 @@ function impactProjectile(match, projectile) {
     const hit = new Set(source ? [source.id] : []);
     for (let jump = 0; jump < projectile.chain; jump += 1) {
       let next = null;
-      let nextDist = 120;
+      let nextDist = 135;
       for (const enemy of match.enemies) {
         if (enemy.dead || hit.has(enemy.id) || !source) continue;
+        if (enemy.stealth && !(enemy.revealedTimer > 0)) continue;
         const d = Math.hypot(enemy.x - source.x, enemy.y - source.y);
         if (d < nextDist) { nextDist = d; next = enemy; }
       }
       if (!next) break;
       hit.add(next.id);
-      damageEnemy(match, next, projectile.damage * 0.55, { magic: true });
+      damageEnemy(match, next, projectile.damage * 0.55, { magic: true, tower });
+      applyStatus(match, next, projectile);
       addEffect(match, next.x, next.y, 12, '#9fe9ff', 0.22);
       source = next;
     }
@@ -1173,8 +1765,9 @@ function applyStatus(match, enemy, projectile) {
   }
   if (projectile.mark > 0) {
     enemy.markTimer = Math.max(enemy.markTimer || 0, projectile.mark);
+    if (projectile.markBonus) enemy.markBonus = Math.max(enemy.markBonus || 0.2, projectile.markBonus);
   }
-  if (projectile.stun > 0) {
+  if (projectile.stun > 0 && !enemy.stunImmune && !enemy.stunImmuneBonus) {
     enemy.stunTimer = Math.max(enemy.stunTimer || 0, projectile.stun);
   }
   if (projectile.shred > 0) {
@@ -1185,24 +1778,47 @@ function applyStatus(match, enemy, projectile) {
     enemy.tithe = Math.max(enemy.tithe || 0, projectile.tithe);
     enemy.titheTimer = Math.max(enemy.titheTimer || 0, 6);
   }
+  if (projectile.anchorLock > 0) {
+    enemy.phaseAnchoredTimer = Math.max(enemy.phaseAnchoredTimer || 0, projectile.anchorLock);
+    if (enemy.blinkTimer > 0) enemy.blinkTimer += 1.5;
+  }
+  if (projectile.pullBack > 0 && !enemy.boss) {
+    enemy.traveled = Math.max(0, enemy.traveled - projectile.pullBack);
+    placeEnemyAt(match, enemy, enemy.traveled);
+  }
 }
 
 function updateTowers(match, dt) {
   for (const tower of match.towers) {
     tower.recoil = Math.max(0, (tower.recoil || 0) - dt * 4.5);
+    if (tower.muzzleFlash > 0) tower.muzzleFlash = Math.max(0, tower.muzzleFlash - dt);
     if (tower.disabled > 0) {
       tower.disabled = Math.max(0, tower.disabled - dt);
       continue;
     }
-    tower.cooldown -= dt;
+    const stats = towerStats(tower, match);
+    if (stats?.econ?.tricklePerSec > 0 && match.phase === 'wave') {
+      tower._econAccum = (tower._econAccum || 0) + stats.econ.tricklePerSec * dt;
+      if (tower._econAccum >= 1) {
+        const gain = Math.floor(tower._econAccum);
+        tower._econAccum -= gain;
+        match.gold += gain;
+        match.stats.goldEarned += gain;
+      }
+    }
+    if (match.sandbox?.zeroCooldowns) tower.cooldown = 0;
+    else tower.cooldown -= dt;
     if (tower.cooldown > 0) continue;
-    const def = WAVE_DEFENSE_TOWER_BY_ID[tower.towerId];
-    if (def?.support) { tower.cooldown = 0.5; continue; }
-    const stats = towerStats(tower);
+    if (stats?.support) { tower.cooldown = 0.5; continue; }
     const target = nearestTarget(match, tower, stats.range);
-    if (!target) { tower.cooldown = 0; continue; }
+    if (!target) {
+      tower.cooldown = 0;
+      tower.rampStacks = Math.max(0, (tower.rampStacks || 0) - dt * 0.4);
+      continue;
+    }
     fireTower(match, tower, target, stats);
-    tower.cooldown = 1 / stats.rate;
+    const effectiveRate = stats.rate * (1 + (tower.rampStacks || 0));
+    tower.cooldown = match.sandbox?.zeroCooldowns ? 0 : (1 / Math.max(0.05, effectiveRate));
   }
 }
 
@@ -1233,6 +1849,7 @@ function updateProjectiles(match, dt) {
     if (dist > 0) {
       p.x += (dx / dist) * step;
       p.y += (dy / dist) * step;
+      pushProjectileTrail(p);
     }
     match.projectiles[write] = p;
     write += 1;
@@ -1242,10 +1859,22 @@ function updateProjectiles(match, dt) {
 
 function completeWave(match) {
   match.projectiles.length = 0;
-  const reward = 18 + match.wave * 3;
+  let reward = match.usesDifficultyMatrix
+    ? computeWaveClearDividend(match.wave, match.difficulty, match.mutators)
+    : (18 + match.wave * 3);
+  for (const tower of match.towers) {
+    if (tower.disabled > 0) continue;
+    const stats = towerStats(tower, match);
+    if (stats?.econ?.waveAsh > 0) reward += stats.econ.waveAsh;
+    if (stats?.healCastlePerWave > 0) {
+      healCastle(match, stats.healCastlePerWave * 4);
+      if (match.lives < match.maxLives) match.lives = Math.min(match.maxLives, match.lives + stats.healCastlePerWave);
+    }
+  }
   match.gold += reward;
   match.stats.goldEarned += reward;
   match.waveTime = 0;
+  emitMatchHook(match, 'onWaveComplete', { wave: match.wave, reward });
   if (!match.endless && match.wave >= match.totalWaves) {
     match.castle.hp = Math.min(match.castle.maxHp, match.castle.hp + 8);
     endWaveDefense(match, 'victory');
@@ -1257,24 +1886,31 @@ function completeWave(match) {
   updateScore(match);
 }
 
-// Herald armour and chorister haste are recomputed on a 0.5 s budget instead of
-// every frame.
+// Herald armour, chorister haste, and Banner Carrier stun-immunity auras
+// are recomputed on a 0.5 s budget instead of every frame.
 export function waveDefenseRefreshArmor(match) {
   if (!match) return match;
   let aura = false;
   for (const enemy of match.enemies) {
     enemy.armorBonus = 0;
     enemy.hasteBonus = 0;
-    if (!enemy.dead && (enemy.armorAura > 0 || enemy.hasteAura > 0)) aura = true;
+    enemy.stunImmuneBonus = false;
+    if (!enemy.dead && (enemy.armorAura > 0 || enemy.hasteAura > 0 || enemy.stunImmuneAura > 0)) aura = true;
   }
   if (!aura) return match;
   for (const source of match.enemies) {
-    if (source.dead || (!(source.armorAura > 0) && !(source.hasteAura > 0))) continue;
+    if (source.dead || (!(source.armorAura > 0) && !(source.hasteAura > 0) && !(source.stunImmuneAura > 0))) continue;
+    const radius = Math.max(96, source.stunImmuneAura || 0);
     for (const other of match.enemies) {
       if (other === source || other.dead) continue;
-      if (Math.hypot(other.x - source.x, other.y - source.y) > 96) continue;
-      if (source.armorAura > 0) other.armorBonus = Math.max(other.armorBonus, source.armorAura);
-      if (source.hasteAura > 0) other.hasteBonus = Math.max(other.hasteBonus, source.hasteAura);
+      const d = Math.hypot(other.x - source.x, other.y - source.y);
+      if (d <= 96) {
+        if (source.armorAura > 0) other.armorBonus = Math.max(other.armorBonus, source.armorAura);
+        if (source.hasteAura > 0) other.hasteBonus = Math.max(other.hasteBonus, source.hasteAura);
+      }
+      if (source.stunImmuneAura > 0 && d <= radius) {
+        other.stunImmuneBonus = true;
+      }
     }
   }
   return match;
@@ -1287,13 +1923,65 @@ function refreshArmorAura(match, dt) {
   waveDefenseRefreshArmor(match);
 }
 
+function triggerBossAbility(match, enemy) {
+  const ab = enemy.bossAbility;
+  if (!ab) return;
+  if (ab.type === 'silence_nearest') {
+    const candidates = match.towers
+      .map((t) => ({ t, d: Math.hypot(t.x - enemy.x, t.y - enemy.y) }))
+      .filter((entry) => entry.d <= (ab.range || 260))
+      .sort((a, b) => a.d - b.d)
+      .slice(0, ab.count || 2);
+    for (const { t } of candidates) {
+      const dur = (ab.duration || 3.4) * (1 - (t.silenceResist || 0));
+      t.disabled = Math.max(t.disabled || 0, dur);
+      addEffect(match, t.x, t.y, 28, '#ff9b6a', 0.4);
+    }
+    if (candidates.length) pushText(match, `${enemy.name} membungkam ${candidates.length} menara!`, '#c9b382');
+  } else if (ab.type === 'spawn_cocoons') {
+    for (let i = 0; i < (ab.count || 2); i += 1) {
+      match.splitQueue.push({ type: ab.spawnType || 'web_cocoon', traveled: Math.max(0, enemy.traveled - 18 - i * 14) });
+    }
+    addEffect(match, enemy.x, enemy.y, 40, '#d9ecea', 0.4);
+  } else if (ab.type === 'twin_link') {
+    enemy.enrageTimer = ab.enrageDuration || 3.5;
+    const healRatio = ab.healLinkRatio || 0.25;
+    for (const other of match.enemies) {
+      if (other.dead || !other.twinBoss) continue;
+      other.hp = Math.min(other.maxHp, other.hp + Math.round((other.maxHp - other.hp) * healRatio));
+      other.enrageTimer = Math.max(other.enrageTimer || 0, ab.enrageDuration || 3.5);
+    }
+    addEffect(match, enemy.x, enemy.y, 50, '#c8b4ff', 0.45);
+  } else if (ab.type === 'rift_tear') {
+    const midTraveled = Math.max(enemy.traveled, (match.map?.pathLength || 800) * 0.48);
+    const escort = ab.escort || ['phase_blinker', 'veil_stalker', 'cinder_mite'];
+    for (let i = 0; i < escort.length; i += 1) {
+      match.splitQueue.push({ type: escort[i], traveled: Math.max(0, midTraveled - i * 16) });
+    }
+    addEffect(match, enemy.x, enemy.y, 52, '#d28aff', 0.45);
+    pushText(match, `${enemy.name} membuka Retakan di tengah jalur!`, '#d28aff');
+  }
+}
+
 function updateEnemies(match, dt) {
   refreshArmorAura(match, dt);
   waveDefenseRefreshFields(match);
+
+  // Check if any Oath Crypt towers project ground stalls
+  let hasStallers = false;
+  for (const t of match.towers) {
+    if (t.disabled > 0) continue;
+    if (t.towerId === 'oath_crypt') { hasStallers = true; break; }
+  }
+
   let write = 0;
   for (let read = 0; read < match.enemies.length; read += 1) {
     const enemy = match.enemies[read];
     if (enemy.dead) continue;
+    if (enemy.hitFlash > 0) enemy.hitFlash = Math.max(0, enemy.hitFlash - dt);
+    if (enemy.revealedTimer > 0) enemy.revealedTimer = Math.max(0, enemy.revealedTimer - dt);
+    if (enemy.phaseAnchoredTimer > 0) enemy.phaseAnchoredTimer = Math.max(0, enemy.phaseAnchoredTimer - dt);
+    if (enemy.enrageTimer > 0) enemy.enrageTimer = Math.max(0, enemy.enrageTimer - dt);
     if (enemy.slowTimer > 0) enemy.slowTimer -= dt;
     else enemy.slowFactor = 1;
     if (enemy.markTimer > 0) enemy.markTimer = Math.max(0, enemy.markTimer - dt);
@@ -1304,6 +1992,10 @@ function updateEnemies(match, dt) {
     if (enemy.shredTimer > 0) {
       enemy.shredTimer -= dt;
       if (enemy.shredTimer <= 0) enemy.shred = 0;
+    }
+    if (enemy.barrierDelay > 0) enemy.barrierDelay = Math.max(0, enemy.barrierDelay - dt);
+    else if (enemy.barrierRegen > 0 && enemy.barrier < enemy.maxBarrier) {
+      enemy.barrier = Math.min(enemy.maxBarrier, enemy.barrier + enemy.barrierRegen * dt);
     }
     if (enemy.regen > 0) {
       enemy.regenTimer -= dt;
@@ -1333,9 +2025,10 @@ function updateEnemies(match, dt) {
           if (d < victimDist) { victimDist = d; victim = tower; }
         }
         if (victim) {
-          victim.disabled = Math.max(victim.disabled || 0, enemy.disabler.duration);
+          const dur = enemy.disabler.duration * (1 - (victim.silenceResist || 0));
+          victim.disabled = Math.max(victim.disabled || 0, dur);
           addEffect(match, victim.x, victim.y, 26, '#ff9b6a', 0.4);
-          pushText(match, `${WAVE_DEFENSE_TOWER_BY_ID[victim.towerId]?.name || 'Menara'} dilumpuhkan!`, '#ff9b6a');
+          pushText(match, `${resolveTowerDef(victim.towerId)?.name || 'Menara'} dilumpuhkan!`, '#ff9b6a');
         }
       }
     }
@@ -1364,6 +2057,14 @@ function updateEnemies(match, dt) {
         pushText(match, `${enemy.name} memanggil bala bantuan.`, '#c8b4ff');
       }
     }
+    // Defense Boss periodic abilities (silence nearest, spawn cocoons, twin link, rift tear)
+    if (enemy.bossAbility && enemy.bossAbility.type !== 'shed_plates') {
+      enemy.bossAbilityTimer -= dt;
+      if (enemy.bossAbilityTimer <= 0) {
+        enemy.bossAbilityTimer = enemy.bossAbility.interval || enemy.bossAbility.enrageInterval || 10;
+        triggerBossAbility(match, enemy);
+      }
+    }
 
     if (enemy.stunTimer > 0) {
       enemy.stunTimer = Math.max(0, enemy.stunTimer - dt);
@@ -1372,7 +2073,7 @@ function updateEnemies(match, dt) {
     }
 
     // Rift Hoppers skip a chunk of the road, which punishes short-range nests.
-    if (enemy.blink && enemy.pathIndex < match.map.path.length - 1 && enemy.blinkTimer > 0) {
+    if (enemy.blink && !(enemy.phaseAnchoredTimer > 0) && enemy.pathIndex < match.map.path.length - 1 && enemy.blinkTimer > 0) {
       enemy.blinkTimer -= dt;
       if (enemy.blinkTimer <= 0) {
         enemy.blinkTimer = enemy.blink.interval;
@@ -1382,9 +2083,22 @@ function updateEnemies(match, dt) {
       }
     }
 
+    let stallFactor = 1;
+    if (hasStallers && !enemy.aerial && !enemy.ignoresGroundBlockers) {
+      for (const t of match.towers) {
+        if (t.disabled > 0 || t.towerId !== 'oath_crypt') continue;
+        const stats = towerStats(t, match);
+        if (Math.hypot(enemy.x - t.x, enemy.y - t.y) <= (stats?.range || 148) * 0.65) {
+          stallFactor = Math.min(stallFactor, t.branch === 'A' ? 0.52 : 0.72);
+        }
+      }
+    }
+
+    const enrageMult = enemy.enrageTimer > 0 ? 1.28 : 1;
+    const pilgrimBossSlow = (enemy.boss && match.usesDifficultyMatrix && match.difficultyScaling?.bossMode === 'telegraphed_slow') ? 0.88 : 1;
     const fieldFactor = 1 - Math.min(0.7, enemy.fieldSlow || 0);
     const enrage = enemy.enrage > 0 && enemy.hp / enemy.maxHp <= 0.4 ? 1 + enemy.enrage : 1;
-    let step = enemy.speed * enrage * (1 + (enemy.hasteBonus || 0)) * enemy.slowFactor * fieldFactor * dt;
+    let step = enemy.speed * enrage * (1 + (enemy.hasteBonus || 0)) * enemy.slowFactor * fieldFactor * stallFactor * enrageMult * pilgrimBossSlow * dt;
     while (step > 0 && enemy.pathIndex < match.map.path.length) {
       const target = match.map.path[enemy.pathIndex];
       const dx = target.x - enemy.x;
@@ -1412,7 +2126,16 @@ function updateEnemies(match, dt) {
       enemy.dead = true;
       enemy.leaked = true;
       match.stats.leaks += 1;
-      match.castle.hp = Math.max(0, match.castle.hp - enemy.damage);
+      const godMode = Boolean(match.sandbox?.infiniteLives || match.sandbox?.godMode);
+      if (!godMode) {
+        match.castle.hp = Math.max(0, match.castle.hp - enemy.damage);
+        if (match.usesDifficultyMatrix) {
+          const penalty = enemy.boss
+            ? (match.difficultyScaling?.bossLeakLives || 10)
+            : (match.difficultyScaling?.mobLeakLives || 1);
+          match.lives = Math.max(0, (match.lives || 0) - penalty);
+        }
+      }
       match.castle.flash = 0.5;
       addEffect(match, match.castle.x, match.castle.y, 32, '#ff7b62', 0.4);
       if (enemy.toll > 0 && match.gold > 0) {
@@ -1420,8 +2143,17 @@ function updateEnemies(match, dt) {
         match.gold -= stolen;
         pushText(match, `${enemy.name} merampas ${stolen} emas!`, '#c9d18a');
       }
+      if (enemy.boss) emitMatchHook(match, 'onBossLeak', bossPayload(enemy, match));
       pushText(match, `${enemy.name} menabrak gerbang — ${enemy.damage} damage!`, '#ff8a72');
-      if (match.castle.hp <= 0) endWaveDefense(match, 'defeat');
+      if (!godMode) {
+        if (enemy.boss && match.usesDifficultyMatrix && match.difficultyScaling?.bossLeakDefeat) {
+          match.lives = 0;
+          match.castle.hp = 0;
+          endWaveDefense(match, 'defeat');
+        } else if (match.castle.hp <= 0 || (match.usesDifficultyMatrix && match.lives <= 0)) {
+          endWaveDefense(match, 'defeat');
+        }
+      }
       continue;
     }
     if (!enemy.dead) match.enemies[write++] = enemy;
@@ -1478,6 +2210,7 @@ export function endWaveDefense(match, result = 'defeat') {
   match.endedAt = match.time;
   if (match.castle.flash <= 0) match.castle.flash = 0.01;
   updateScore(match);
+  emitMatchHook(match, 'onMatchEnd', { result: match.result, wave: match.wave, score: match.score });
   return match;
 }
 
@@ -1485,6 +2218,7 @@ export function updateWaveDefense(match, dt, input = {}) {
   if (!match || match.phase === 'ended') return match;
   const scaled = Math.min(0.05, Math.max(0, asNumber(dt))) * match.speed;
   if (scaled <= 0) return match;
+  if (match.sandbox?.infiniteAsh && match.gold < 999999) match.gold = 999999;
   match.time += scaled;
   if (match.castle.flash > 0) match.castle.flash = Math.max(0, match.castle.flash - scaled);
   if (input.pause) return match;
@@ -1497,8 +2231,15 @@ export function updateWaveDefense(match, dt, input = {}) {
   if (match.phase === 'wave') {
     match.waveTime += scaled;
     while (match.spawnCursor < match.spawnQueue.length && match.spawnQueue[match.spawnCursor].at <= match.waveTime) {
-      spawnEnemy(match, match.spawnQueue[match.spawnCursor].type);
+      const entry = match.spawnQueue[match.spawnCursor];
+      spawnEnemy(match, entry.type, 0, { lane: entry.lane || 'main' });
       match.spawnCursor += 1;
+    }
+    if (match.usesDifficultyMatrix && match.difficultyScaling?.silenceMutator) {
+      const silenced = stepDifficultyMutators(match, scaled);
+      if (silenced?.length) {
+        for (const t of silenced) addEffect(match, t.x, t.y, 26, '#c77dff', 0.4);
+      }
     }
     updateEnemies(match, scaled);
     if (match.phase !== 'ended' && match.splitQueue.length) {
@@ -1663,6 +2404,10 @@ export function waveDefenseSummary(progress) {
     towers: WAVE_DEFENSE_TOWERS.length,
     enemies: WAVE_DEFENSE_ENEMY_TYPES.length,
     bosses: WAVE_DEFENSE_BOSSES.length,
+    defenseTowers: DEFENSE_TOWERS.length,
+    defenseEnemies: DEFENSE_MOBS.filter((m) => !m.hiddenFromCatalog).length,
+    defenseBosses: DEFENSE_BOSSES.length,
+    defenseDifficulties: DEFENSE_DIFFICULTIES.length,
     endlessBest: { ...p.endless },
     infinitowerBest: { ...p.infinitower },
   };
@@ -1671,10 +2416,13 @@ export function waveDefenseSummary(progress) {
 export function waveDefenseSnapshot(match) {
   if (!match) return null;
   const selected = selectedTower(match);
+  const selectedDef = selected ? resolveTowerDef(selected.towerId) : null;
+  const activeBoss = match.enemies.find((enemy) => enemy.boss && !enemy.dead) || null;
   return {
     mapId: match.mapId,
     mapName: match.map.name,
     difficulty: match.difficulty,
+    mutators: [...(match.mutators || [])],
     wave: match.wave,
     totalWaves: match.totalWaves,
     mode: match.mode || (match.endless ? 'endless' : 'campaign'),
@@ -1690,30 +2438,77 @@ export function waveDefenseSnapshot(match) {
     particleCount: match.particles?.length ?? 0,
     gold: match.gold,
     score: match.score,
+    lives: match.lives ?? match.castle.hp,
+    maxLives: match.maxLives ?? match.castle.maxHp,
     castle: { hp: match.castle.hp, maxHp: match.castle.maxHp },
     selectedSlot: match.selectedSlot,
     buildTowerId: match.buildTowerId,
     selectedTower: selected ? {
       towerId: selected.towerId,
-      name: WAVE_DEFENSE_TOWER_BY_ID[selected.towerId]?.name,
+      name: selectedDef?.name,
       slot: selected.slot,
       level: selected.level,
-      upgradeCost: waveDefenseUpgradeCost(selected),
-      sellValue: waveDefenseSellValue(selected),
+      branch: selected.branch || null,
+      branchName: selected.branch ? selectedDef?.branches?.[selected.branch]?.name || null : null,
+      upgradeCost: waveDefenseUpgradeCost(selected, match),
+      sellValue: waveDefenseSellValue(selected, match),
+      totalDamage: Math.round(selected.totalDamage || 0),
+      kills: selected.kills || 0,
     } : null,
     enemies: match.enemies.length,
-    enemyList: match.enemies.map((enemy) => ({ id: enemy.id, type: enemy.type, x: enemy.x, y: enemy.y, hp: enemy.hp, boss: enemy.boss })),
-    boss: match.enemies.find((enemy) => enemy.boss) || null,
-    towers: match.towers.map((tower) => ({ id: tower.id, towerId: tower.towerId, slot: tower.slot, level: tower.level })),
+    enemyList: match.enemies.map((enemy) => ({
+      id: enemy.id,
+      type: enemy.type,
+      x: enemy.x,
+      y: enemy.y,
+      hp: enemy.hp,
+      maxHp: enemy.maxHp,
+      barrier: enemy.barrier || 0,
+      boss: enemy.boss,
+      stealth: !!enemy.stealth && !(enemy.revealedTimer > 0),
+      aerial: !!enemy.aerial,
+    })),
+    boss: activeBoss ? { ...activeBoss, ...bossPayload(activeBoss, match) } : null,
+    bosses: match.enemies.filter((e) => e.boss && !e.dead).map((b) => bossPayload(b, match)),
+    towers: match.towers.map((tower) => ({
+      id: tower.id,
+      towerId: tower.towerId,
+      slot: tower.slot,
+      level: tower.level,
+      branch: tower.branch || null,
+      totalDamage: Math.round(tower.totalDamage || 0),
+      kills: tower.kills || 0,
+    })),
     slots: match.slots.map((slot) => ({ index: slot.index, x: slot.x, y: slot.y, towerId: slot.towerId })),
     stats: { ...match.stats },
+    telemetry: match.telemetry ? {
+      totalDamage: Math.round(match.telemetry.totalDamage || 0),
+      kills: match.telemetry.kills || 0,
+      overkillDamage: Math.round(match.telemetry.overkillDamage || 0),
+      byTower: { ...match.telemetry.byTower },
+    } : null,
     result: match.result,
     texts: match.texts.slice(-4).map((entry) => ({ ...entry })),
   };
 }
 
-// ── Canvas renderer ────────────────────────────────────────────────────────
+// ── Canvas renderer & asset disposal ───────────────────────────────────────
 let backgroundCache = null;
+
+export function disposeWaveDefenseAssets() {
+  if (backgroundCache?.canvas) {
+    backgroundCache.canvas.width = 0;
+    backgroundCache.canvas.height = 0;
+  }
+  backgroundCache = null;
+  if (typeof globalThis !== 'undefined' && typeof globalThis.__ashenDisposeBlenderDefenseAssets === 'function') {
+    try { globalThis.__ashenDisposeBlenderDefenseAssets(); } catch { /* ignore */ }
+  }
+}
+
+export function disposeDefenseGraphics() {
+  disposeWaveDefenseAssets();
+}
 
 function buildBackground(map, width, height) {
   if (typeof document === 'undefined') return null;
@@ -1848,157 +2643,246 @@ function buildBackground(map, width, height) {
   return canvas;
 }
 
-function drawTower(ctx, tower, def, selected) {
-  const color = def.color;
-  ctx.save();
-  ctx.translate(tower.x, tower.y);
-  if (tower.recoil > 0) ctx.translate(0, tower.recoil * 2.6);
-  ctx.fillStyle = 'rgba(0,0,0,0.42)';
-  ctx.beginPath(); ctx.ellipse(0, 13, 19, 7, 0, 0, TAU); ctx.fill();
-  ctx.fillStyle = '#22211d';
-  ctx.strokeStyle = 'rgba(255,230,185,0.34)';
-  ctx.lineWidth = 1.2;
+const ELEMENT_RIM_COLOR = {
+  kinetic: 'rgba(255, 226, 165, 0.72)',
+  fire: 'rgba(255, 148, 86, 0.85)',
+  earth: 'rgba(222, 166, 110, 0.78)',
+  frost: 'rgba(155, 232, 255, 0.85)',
+  rift: 'rgba(216, 148, 255, 0.85)',
+  arcane: 'rgba(148, 235, 255, 0.85)',
+  solar: 'rgba(255, 240, 150, 0.9)',
+  summon: 'rgba(190, 210, 255, 0.82)',
+  holy: 'rgba(255, 234, 158, 0.88)',
+  light: 'rgba(182, 252, 232, 0.86)',
+  econ: 'rgba(255, 218, 114, 0.88)',
+};
+
+function drawTowerPlinth(ctx, tower, def) {
+  const tier = Math.max(1, Math.min(4, (tower.level || 1) + (tower.branch === 'B' ? 1 : 0)));
+  const rim = ELEMENT_RIM_COLOR[def.element] || 'rgba(255,230,185,0.45)';
+
+  // Soft layered contact shadow under plinth (no per-frame canvas readbacks)
+  ctx.fillStyle = 'rgba(0,0,0,0.22)';
+  ctx.beginPath(); ctx.ellipse(tower.x, tower.y + 13, 22, 9, 0, 0, TAU); ctx.fill();
+  ctx.fillStyle = 'rgba(0,0,0,0.38)';
+  ctx.beginPath(); ctx.ellipse(tower.x, tower.y + 12, 17, 6.5, 0, 0, TAU); ctx.fill();
+
+  // Static plinth base across Tiers 1-4
+  ctx.fillStyle = tier >= 3 ? '#26231e' : '#1e1d19';
+  ctx.strokeStyle = tier >= 3 ? rim : 'rgba(255,230,185,0.34)';
+  ctx.lineWidth = tier >= 3 ? 1.8 : 1.2;
   ctx.beginPath();
-  ctx.arc(0, 0, 16, 0, TAU);
+  if (tier >= 2) {
+    // Octagonal reinforced dais for Tier 2+
+    const r = tier >= 3 ? 18 : 16.5;
+    for (let i = 0; i < 8; i += 1) {
+      const a = (i / 8) * TAU + Math.PI / 8;
+      const px = tower.x + Math.cos(a) * r;
+      const py = tower.y + Math.sin(a) * r;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+  } else {
+    ctx.arc(tower.x, tower.y, 15.5, 0, TAU);
+  }
   ctx.fill();
   ctx.stroke();
+
+  if (tier >= 3) {
+    // Tier 3A / 3B elemental rune ring on static plinth
+    ctx.strokeStyle = def.color;
+    ctx.globalAlpha = 0.42;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.arc(tower.x, tower.y, 12.5, 0, TAU);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+}
+
+function drawTower(ctx, tower, def, selected) {
+  const color = def.color;
+  const rim = ELEMENT_RIM_COLOR[def.element] || 'rgba(255,236,195,0.65)';
+
+  // 1. Draw static plinth first (never rotates with turret head)
+  drawTowerPlinth(ctx, tower, def);
+
+  // 2. Draw rotating turret head with directional recoil along turret axis
+  const recoilDist = (tower.recoil || 0) * 3.8;
+  const rx = -Math.cos(tower.angle) * recoilDist;
+  const ry = -Math.sin(tower.angle) * recoilDist;
+
+  ctx.save();
+  ctx.translate(tower.x + rx, tower.y + ry);
   ctx.rotate(tower.angle + Math.PI / 2);
+
+  // Element rim-lighting arc on turret carriage
+  ctx.strokeStyle = rim;
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.arc(0, 0, 11.5, -Math.PI * 0.85, -Math.PI * 0.15);
+  ctx.stroke();
+
   const blenderSprite = loadBlenderImage(blenderTowerRender(def.id));
   if (blenderSprite) {
     ctx.drawImage(blenderSprite, -24, -26, 48, 48);
   } else {
-  ctx.fillStyle = color;
-  if (def.shape === 'lob' || def.shape === 'cannon') {
-    ctx.fillRect(-5, -21, 10, 23);
-    ctx.beginPath(); ctx.arc(0, 3, 10, 0, TAU); ctx.fill();
-  } else if (def.shape === 'spire' || def.shape === 'coil' || def.shape === 'rift') {
-    ctx.beginPath();
-    ctx.moveTo(0, -23);
-    ctx.lineTo(9, 7);
-    ctx.lineTo(-9, 7);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = 'rgba(255,255,255,0.42)';
-    ctx.beginPath(); ctx.arc(0, -8, 4, 0, TAU); ctx.fill();
-  } else if (def.shape === 'sniper') {
-    ctx.fillRect(-3, -27, 6, 30);
-    ctx.beginPath(); ctx.arc(0, 5, 9, 0, TAU); ctx.fill();
-  } else if (def.shape === 'holy') {
-    ctx.fillRect(-4, -19, 8, 25);
-    ctx.fillRect(-13, -8, 26, 7);
-  } else if (def.shape === 'flame' || def.shape === 'vine') {
-    ctx.beginPath();
-    ctx.moveTo(0, -24);
-    ctx.quadraticCurveTo(12, -4, 0, 9);
-    ctx.quadraticCurveTo(-12, -4, 0, -24);
-    ctx.fill();
-  } else if (def.shape === 'banner') {
-    ctx.fillRect(-2, -30, 4, 38);
-    ctx.beginPath();
-    ctx.moveTo(2, -29);
-    ctx.lineTo(22, -22);
-    ctx.lineTo(2, -12);
-    ctx.closePath();
-    ctx.fill();
-  } else if (def.shape === 'lantern') {
-    ctx.fillRect(-1.5, -30, 3, 14);
-    ctx.beginPath();
-    ctx.arc(0, -10, 8, 0, TAU);
-    ctx.fill();
-    ctx.fillStyle = 'rgba(255,255,255,0.55)';
-    ctx.beginPath();
-    ctx.arc(0, -10, 3.4, 0, TAU);
-    ctx.fill();
-  } else if (def.shape === 'monolith') {
-    ctx.fillRect(-8, -22, 16, 30);
-    ctx.fillStyle = 'rgba(255,255,255,0.35)';
-    ctx.fillRect(-8, -22, 16, 4);
-    ctx.beginPath(); ctx.arc(0, -6, 4.5, 0, TAU); ctx.fill();
-  } else if (def.shape === 'bell') {
-    ctx.beginPath();
-    ctx.moveTo(0, -26);
-    ctx.quadraticCurveTo(13, -12, 11, 4);
-    ctx.lineTo(-11, 4);
-    ctx.quadraticCurveTo(-13, -12, 0, -26);
-    ctx.fill();
-    ctx.fillRect(-3, 4, 6, 6);
-  } else if (def.shape === 'forge') {
-    ctx.fillRect(-10, -12, 20, 20);
-    ctx.fillStyle = 'rgba(255,255,255,0.5)';
-    ctx.beginPath();
-    ctx.moveTo(0, -24);
-    ctx.lineTo(7, -13);
-    ctx.lineTo(-7, -13);
-    ctx.closePath();
-    ctx.fill();
-  } else if (def.shape === 'eye') {
-    ctx.beginPath();
-    ctx.ellipse(0, -8, 14, 9, 0, 0, TAU);
-    ctx.fill();
-    ctx.fillStyle = '#241a13';
-    ctx.beginPath(); ctx.arc(0, -8, 4.5, 0, TAU); ctx.fill();
     ctx.fillStyle = color;
-    ctx.fillRect(-2, -30, 4, 12);
-  } else if (def.shape === 'anchor') {
-    ctx.fillRect(-2.5, -30, 5, 32);
-    ctx.lineWidth = 3.4;
-    ctx.strokeStyle = color;
-    ctx.beginPath();
-    ctx.arc(0, 2, 12, 0.15 * Math.PI, 0.85 * Math.PI);
-    ctx.stroke();
-    ctx.fillRect(-10, -16, 20, 4);
-    ctx.fillStyle = 'rgba(255,255,255,0.55)';
-    ctx.beginPath(); ctx.arc(0, -27, 4, 0, TAU); ctx.fill();
-  } else if (def.shape === 'hourglass') {
-    ctx.fillStyle = 'rgba(255,255,255,0.16)';
-    ctx.beginPath();
-    ctx.moveTo(-12, -28); ctx.lineTo(12, -28); ctx.lineTo(0, -2); ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 2;
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(-12, 8); ctx.lineTo(12, 8); ctx.lineTo(0, -2); ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = color;
-    ctx.beginPath(); ctx.arc(0, -2, 3, 0, TAU); ctx.fill();
-  } else if (def.shape === 'lance') {
-    ctx.fillRect(-2.5, -29, 5, 34);
-    ctx.beginPath();
-    ctx.moveTo(0, -32); ctx.lineTo(8, -22); ctx.lineTo(-8, -22); ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(230,248,255,0.7)';
-    ctx.lineWidth = 1.4;
-    ctx.beginPath(); ctx.moveTo(-9, -6); ctx.lineTo(9, -6); ctx.stroke();
-  } else if (def.shape === 'pyre') {
-    ctx.fillRect(-11, 2, 22, 8);
-    ctx.beginPath();
-    ctx.moveTo(0, -28);
-    ctx.quadraticCurveTo(13, -8, 0, 6);
-    ctx.quadraticCurveTo(-13, -8, 0, -28);
-    ctx.fill();
-    ctx.fillStyle = 'rgba(255,244,200,0.75)';
-    ctx.beginPath();
-    ctx.moveTo(0, -18);
-    ctx.quadraticCurveTo(6, -8, 0, 2);
-    ctx.quadraticCurveTo(-6, -8, 0, -18);
-    ctx.fill();
-  } else if (def.shape === 'twin') {
-    ctx.fillRect(-9, -6, 18, 12);
-    ctx.fillRect(-6.5, -22, 3, 18);
-    ctx.fillRect(3.5, -22, 3, 18);
-    ctx.beginPath(); ctx.arc(0, 4, 8, 0, TAU); ctx.fill();
-  } else if (def.shape === 'tithe') {
-    ctx.fillRect(-10, 0, 20, 8);
-    ctx.beginPath(); ctx.arc(0, -9, 10, 0, TAU); ctx.fill();
-    ctx.fillStyle = 'rgba(255,244,203,0.85)';
-    ctx.beginPath(); ctx.arc(0, -9, 4, 0, TAU); ctx.fill();
-  } else {
-    ctx.fillRect(-4, -24, 8, 28);
-    ctx.beginPath(); ctx.arc(0, 4, 9, 0, TAU); ctx.fill();
+    if (def.shape === 'lob' || def.shape === 'cannon') {
+      ctx.fillRect(-5, -21, 10, 23);
+      ctx.beginPath(); ctx.arc(0, 3, 10, 0, TAU); ctx.fill();
+    } else if (def.shape === 'rotary') {
+      ctx.fillRect(-6, -24, 3, 24);
+      ctx.fillRect(-1.5, -26, 3, 26);
+      ctx.fillRect(3, -24, 3, 24);
+      ctx.beginPath(); ctx.arc(0, 4, 9, 0, TAU); ctx.fill();
+    } else if (def.shape === 'hammer') {
+      ctx.fillRect(-10, -20, 20, 9);
+      ctx.fillRect(-2.5, -11, 5, 17);
+    } else if (def.shape === 'spire' || def.shape === 'coil' || def.shape === 'rift') {
+      ctx.beginPath();
+      ctx.moveTo(0, -23);
+      ctx.lineTo(9, 7);
+      ctx.lineTo(-9, 7);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.42)';
+      ctx.beginPath(); ctx.arc(0, -8, 4, 0, TAU); ctx.fill();
+    } else if (def.shape === 'sniper') {
+      ctx.fillRect(-3, -27, 6, 30);
+      ctx.beginPath(); ctx.arc(0, 5, 9, 0, TAU); ctx.fill();
+    } else if (def.shape === 'holy') {
+      ctx.fillRect(-4, -19, 8, 25);
+      ctx.fillRect(-13, -8, 26, 7);
+    } else if (def.shape === 'flame' || def.shape === 'vine') {
+      ctx.beginPath();
+      ctx.moveTo(0, -24);
+      ctx.quadraticCurveTo(12, -4, 0, 9);
+      ctx.quadraticCurveTo(-12, -4, 0, -24);
+      ctx.fill();
+    } else if (def.shape === 'banner') {
+      ctx.fillRect(-2, -30, 4, 38);
+      ctx.beginPath();
+      ctx.moveTo(2, -29);
+      ctx.lineTo(22, -22);
+      ctx.lineTo(2, -12);
+      ctx.closePath();
+      ctx.fill();
+    } else if (def.shape === 'lantern') {
+      ctx.fillRect(-1.5, -30, 3, 14);
+      ctx.beginPath();
+      ctx.arc(0, -10, 8, 0, TAU);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.55)';
+      ctx.beginPath();
+      ctx.arc(0, -10, 3.4, 0, TAU);
+      ctx.fill();
+    } else if (def.shape === 'monolith') {
+      ctx.fillRect(-8, -22, 16, 30);
+      ctx.fillStyle = 'rgba(255,255,255,0.35)';
+      ctx.fillRect(-8, -22, 16, 4);
+      ctx.beginPath(); ctx.arc(0, -6, 4.5, 0, TAU); ctx.fill();
+    } else if (def.shape === 'bell') {
+      ctx.beginPath();
+      ctx.moveTo(0, -26);
+      ctx.quadraticCurveTo(13, -12, 11, 4);
+      ctx.lineTo(-11, 4);
+      ctx.quadraticCurveTo(-13, -12, 0, -26);
+      ctx.fill();
+      ctx.fillRect(-3, 4, 6, 6);
+    } else if (def.shape === 'forge') {
+      ctx.fillRect(-10, -12, 20, 20);
+      ctx.fillStyle = 'rgba(255,255,255,0.5)';
+      ctx.beginPath();
+      ctx.moveTo(0, -24);
+      ctx.lineTo(7, -13);
+      ctx.lineTo(-7, -13);
+      ctx.closePath();
+      ctx.fill();
+    } else if (def.shape === 'eye') {
+      ctx.beginPath();
+      ctx.ellipse(0, -8, 14, 9, 0, 0, TAU);
+      ctx.fill();
+      ctx.fillStyle = '#241a13';
+      ctx.beginPath(); ctx.arc(0, -8, 4.5, 0, TAU); ctx.fill();
+      ctx.fillStyle = color;
+      ctx.fillRect(-2, -30, 4, 12);
+    } else if (def.shape === 'anchor') {
+      ctx.fillRect(-2.5, -30, 5, 32);
+      ctx.lineWidth = 3.4;
+      ctx.strokeStyle = color;
+      ctx.beginPath();
+      ctx.arc(0, 2, 12, 0.15 * Math.PI, 0.85 * Math.PI);
+      ctx.stroke();
+      ctx.fillRect(-10, -16, 20, 4);
+      ctx.fillStyle = 'rgba(255,255,255,0.55)';
+      ctx.beginPath(); ctx.arc(0, -27, 4, 0, TAU); ctx.fill();
+    } else if (def.shape === 'hourglass') {
+      ctx.fillStyle = 'rgba(255,255,255,0.16)';
+      ctx.beginPath();
+      ctx.moveTo(-12, -28); ctx.lineTo(12, -28); ctx.lineTo(0, -2); ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(-12, 8); ctx.lineTo(12, 8); ctx.lineTo(0, -2); ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = color;
+      ctx.beginPath(); ctx.arc(0, -2, 3, 0, TAU); ctx.fill();
+    } else if (def.shape === 'lance') {
+      ctx.fillRect(-2.5, -29, 5, 34);
+      ctx.beginPath();
+      ctx.moveTo(0, -32); ctx.lineTo(8, -22); ctx.lineTo(-8, -22); ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(230,248,255,0.7)';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.moveTo(-9, -6); ctx.lineTo(9, -6); ctx.stroke();
+    } else if (def.shape === 'pyre') {
+      ctx.fillRect(-11, 2, 22, 8);
+      ctx.beginPath();
+      ctx.moveTo(0, -28);
+      ctx.quadraticCurveTo(13, -8, 0, 6);
+      ctx.quadraticCurveTo(-13, -8, 0, -28);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,244,200,0.75)';
+      ctx.beginPath();
+      ctx.moveTo(0, -18);
+      ctx.quadraticCurveTo(6, -8, 0, 2);
+      ctx.quadraticCurveTo(-6, -8, 0, -18);
+      ctx.fill();
+    } else if (def.shape === 'twin') {
+      ctx.fillRect(-9, -6, 18, 12);
+      ctx.fillRect(-6.5, -22, 3, 18);
+      ctx.fillRect(3.5, -22, 3, 18);
+      ctx.beginPath(); ctx.arc(0, 4, 8, 0, TAU); ctx.fill();
+    } else if (def.shape === 'tithe') {
+      ctx.fillRect(-10, 0, 20, 8);
+      ctx.beginPath(); ctx.arc(0, -9, 10, 0, TAU); ctx.fill();
+      ctx.fillStyle = 'rgba(255,244,203,0.85)';
+      ctx.beginPath(); ctx.arc(0, -9, 4, 0, TAU); ctx.fill();
+    } else {
+      ctx.fillRect(-4, -24, 8, 28);
+      ctx.beginPath(); ctx.arc(0, 4, 9, 0, TAU); ctx.fill();
+    }
   }
+
+  // Directional muzzle flash cone on turret barrel tip
+  if (tower.muzzleFlash > 0) {
+    const a = Math.min(1, tower.muzzleFlash / 0.09);
+    ctx.globalAlpha = a * 0.9;
+    ctx.fillStyle = '#fff3c4';
+    ctx.beginPath();
+    ctx.moveTo(0, -25);
+    ctx.lineTo(-5 * a, -36 - 5 * a);
+    ctx.lineTo(5 * a, -36 - 5 * a);
+    ctx.closePath();
+    ctx.fill();
+    ctx.globalAlpha = 1;
   }
+
   ctx.restore();
 
   if (tower.disabled > 0) {
@@ -2010,14 +2894,14 @@ function drawTower(ctx, tower, def, selected) {
   }
 
   if (selected) {
-    ctx.strokeStyle = `rgba(255,226,155,0.75)`;
+    ctx.strokeStyle = 'rgba(255,226,155,0.75)';
     ctx.lineWidth = 1.5;
     ctx.setLineDash([5, 5]);
     ctx.beginPath(); ctx.arc(tower.x, tower.y, 24, 0, TAU); ctx.stroke();
     ctx.setLineDash([]);
   }
   for (let i = 0; i < tower.level; i += 1) {
-    ctx.fillStyle = '#ffd166';
+    ctx.fillStyle = tower.branch === 'B' && i === 2 ? '#c77dff' : '#ffd166';
     ctx.beginPath(); ctx.arc(tower.x - 8 + i * 8, tower.y + 20, 2, 0, TAU); ctx.fill();
   }
 }
@@ -2027,14 +2911,20 @@ function drawEnemy(ctx, enemy, time = 0) {
   const r = enemy.radius;
   const pose = rigPoseFor(enemy.type, time + enemy.id * 0.37, { moving: !(enemy.stunTimer > 0), boss: enemy.boss });
   const x = enemy.x;
-  const y = enemy.y + pose.bob * 0.5;
+  const y = enemy.y + pose.bob * 0.5 - (enemy.aerial ? 9 : 0);
+  const cloaked = enemy.stealth && !(enemy.revealedTimer > 0);
+  const baseAlpha = cloaked ? 0.42 : 1;
 
+  // Soft contact shadow on road
+  ctx.fillStyle = 'rgba(0,0,0,0.22)';
+  ctx.beginPath(); ctx.ellipse(enemy.x, enemy.y + 9 * scale, 12 * scale, 4.8 * scale, 0, 0, TAU); ctx.fill();
   ctx.fillStyle = 'rgba(0,0,0,0.4)';
-  ctx.beginPath(); ctx.ellipse(enemy.x, enemy.y + 8 * scale, 10 * scale, 4 * scale, 0, 0, TAU); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(enemy.x, enemy.y + 8 * scale, 9 * scale, 3.6 * scale, 0, 0, TAU); ctx.fill();
 
   // ── rig: legs / wisps, then arms, then the torso ────────────────────────
   ctx.save();
   ctx.translate(x, y);
+  ctx.globalAlpha = baseAlpha;
   ctx.strokeStyle = enemy.color;
   ctx.lineCap = 'round';
   ctx.lineWidth = Math.max(1.3, r * 0.22);
@@ -2043,34 +2933,34 @@ function drawEnemy(ctx, enemy, time = 0) {
       const side = i % 2 === 0 ? -1 : 1;
       const back = i > 1 ? 0.55 : 1;
       const swing = pose.stride * side * r * 1.7 * back;
-      ctx.globalAlpha = i > 1 ? 0.55 : 0.9;
+      ctx.globalAlpha = baseAlpha * (i > 1 ? 0.55 : 0.9);
       ctx.beginPath();
       ctx.moveTo(side * r * 0.36, r * 0.4);
       ctx.lineTo(side * r * 0.36 + swing, r * (1.15 + back * 0.1));
       ctx.stroke();
     }
   } else {
-    ctx.globalAlpha = 0.4;
+    ctx.globalAlpha = baseAlpha * 0.4;
     ctx.beginPath();
     ctx.moveTo(-r * 0.5, r * 0.35);
     ctx.quadraticCurveTo(0, r * 1.6 + Math.sin(time * 2) * 2, r * 0.5, r * 0.35);
     ctx.stroke();
   }
-  ctx.globalAlpha = 1;
+  ctx.globalAlpha = baseAlpha;
   if (pose.arms > 0) {
     for (const side of [-1, 1]) {
       const swing = pose.arm * side * r * 1.2;
-      ctx.globalAlpha = 0.75;
+      ctx.globalAlpha = baseAlpha * 0.75;
       ctx.beginPath();
       ctx.moveTo(side * r * 0.7, -r * 0.15);
       ctx.lineTo(side * r * 0.95 + swing, r * 0.45);
       ctx.stroke();
     }
-    ctx.globalAlpha = 1;
+    ctx.globalAlpha = baseAlpha;
   }
 
-  ctx.fillStyle = enemy.color;
-  ctx.strokeStyle = enemy.boss ? '#ffe6a0' : 'rgba(16,18,18,0.8)';
+  ctx.fillStyle = enemy.hitFlash > 0 ? '#fff5dc' : enemy.color;
+  ctx.strokeStyle = enemy.enrageTimer > 0 ? '#ff6a6a' : (enemy.boss ? '#ffe6a0' : 'rgba(16,18,18,0.8)');
   ctx.lineWidth = enemy.boss ? 2.2 : 1;
   ctx.beginPath();
   if (enemy.boss) {
@@ -2085,32 +2975,38 @@ function drawEnemy(ctx, enemy, time = 0) {
   ctx.fill();
   ctx.stroke();
 
-  // Head and a single lit eye make the facing direction readable.
+  // Head and lit eye make the facing direction readable.
   const headX = Math.cos(enemy.angle) * r * 0.34;
   const headY = -r * 0.78 + pose.bob * 0.25;
-  ctx.fillStyle = enemy.color;
+  ctx.fillStyle = enemy.hitFlash > 0 ? '#fff5dc' : enemy.color;
   ctx.beginPath(); ctx.arc(headX, headY, r * 0.42, 0, TAU); ctx.fill();
   ctx.stroke();
   ctx.fillStyle = enemy.boss ? '#fff4c8' : 'rgba(255,240,214,0.85)';
   ctx.beginPath(); ctx.arc(headX + r * 0.18, headY - r * 0.05, Math.max(1.2, r * 0.12), 0, TAU); ctx.fill();
   ctx.restore();
+
+  if (enemy.barrier > 0) {
+    ctx.strokeStyle = 'rgba(99, 210, 232, 0.85)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.arc(x, y, enemy.radius + 4, 0, TAU); ctx.stroke();
+  }
   if (enemy.slowTimer > 0) {
     ctx.strokeStyle = 'rgba(140,225,255,0.75)';
-    ctx.beginPath(); ctx.arc(enemy.x, enemy.y, enemy.radius + 3, 0, TAU); ctx.stroke();
+    ctx.beginPath(); ctx.arc(x, y, enemy.radius + 3, 0, TAU); ctx.stroke();
   }
   if (enemy.poisonTimer > 0) {
     ctx.fillStyle = 'rgba(126,210,90,0.75)';
-    ctx.beginPath(); ctx.arc(enemy.x + 7, enemy.y - 9, 2.4, 0, TAU); ctx.fill();
+    ctx.beginPath(); ctx.arc(x + 7, y - 9, 2.4, 0, TAU); ctx.fill();
   }
   if (enemy.markTimer > 0) {
     ctx.strokeStyle = 'rgba(178,240,222,0.8)';
     ctx.lineWidth = 1;
     ctx.setLineDash([3, 3]);
-    ctx.beginPath(); ctx.arc(enemy.x, enemy.y, enemy.radius + 5, 0, TAU); ctx.stroke();
+    ctx.beginPath(); ctx.arc(x, y, enemy.radius + 5, 0, TAU); ctx.stroke();
     ctx.setLineDash([]);
   }
   if (enemy.ward > 0) {
-    const maxWard = WAVE_DEFENSE_ENEMY_BY_ID[enemy.type]?.ward || enemy.ward;
+    const maxWard = resolveEnemyDef(enemy.type)?.ward || enemy.ward;
     ctx.strokeStyle = 'rgba(180,220,255,0.85)';
     ctx.lineWidth = 2;
     ctx.beginPath();
@@ -2125,12 +3021,16 @@ function drawEnemy(ctx, enemy, time = 0) {
     ctx.fillStyle = 'rgba(240,214,110,0.9)';
     ctx.beginPath(); ctx.arc(enemy.x + 8, enemy.y - 10, 2.2, 0, TAU); ctx.fill();
   }
-  if (enemy.hp < enemy.maxHp) {
+  if (enemy.hp < enemy.maxHp || enemy.barrier > 0) {
     const width = enemy.boss ? 42 : 22;
     ctx.fillStyle = 'rgba(0,0,0,0.7)';
-    ctx.fillRect(enemy.x - width / 2, enemy.y - enemy.radius - 12, width, enemy.boss ? 4 : 3);
+    ctx.fillRect(x - width / 2, y - enemy.radius - 12, width, enemy.boss ? 4 : 3);
     ctx.fillStyle = enemy.boss ? '#ffb45c' : '#d9685f';
-    ctx.fillRect(enemy.x - width / 2, enemy.y - enemy.radius - 12, width * (enemy.hp / enemy.maxHp), enemy.boss ? 4 : 3);
+    ctx.fillRect(x - width / 2, y - enemy.radius - 12, width * Math.max(0, enemy.hp / enemy.maxHp), enemy.boss ? 4 : 3);
+    if (enemy.maxBarrier > 0 && enemy.barrier > 0) {
+      ctx.fillStyle = '#63d2e8';
+      ctx.fillRect(x - width / 2, y - enemy.radius - 15, width * Math.max(0, enemy.barrier / enemy.maxBarrier), 2);
+    }
   }
 }
 
@@ -2149,7 +3049,7 @@ export function renderWaveDefense(ctx, match, { width = WAVE_DEFENSE_WORLD_W, he
   const selected = match.slots[match.selectedSlot];
   const selectedTower = selected ? match.towers.find((tower) => tower.id === selected.towerId) : null;
   if (selectedTower) {
-    const stats = towerStats(selectedTower);
+    const stats = towerStats(selectedTower, match);
     ctx.fillStyle = 'rgba(255,224,160,0.035)';
     ctx.beginPath(); ctx.arc(selectedTower.x, selectedTower.y, stats.range, 0, TAU); ctx.fill();
     ctx.strokeStyle = 'rgba(255,224,160,0.34)';
@@ -2157,9 +3057,10 @@ export function renderWaveDefense(ctx, match, { width = WAVE_DEFENSE_WORLD_W, he
     ctx.beginPath(); ctx.arc(selectedTower.x, selectedTower.y, stats.range, 0, TAU); ctx.stroke();
   }
 
+  const buildDef = resolveTowerDef(match.buildTowerId);
   for (const slot of match.slots) {
     if (slot.towerId !== null) continue;
-    const affordable = match.phase !== 'ended' && match.gold >= (WAVE_DEFENSE_TOWER_BY_ID[match.buildTowerId]?.cost || 0);
+    const affordable = match.phase !== 'ended' && match.gold >= (buildDef?.cost || 0);
     ctx.strokeStyle = affordable ? 'rgba(160,220,150,0.55)' : 'rgba(210,190,150,0.2)';
     ctx.lineWidth = match.selectedSlot === slot.index ? 2 : 1;
     ctx.beginPath(); ctx.arc(slot.x, slot.y, 18, 0, TAU); ctx.stroke();
@@ -2180,11 +3081,24 @@ export function renderWaveDefense(ctx, match, { width = WAVE_DEFENSE_WORLD_W, he
   }
 
   for (const tower of match.towers) {
-    const def = WAVE_DEFENSE_TOWER_BY_ID[tower.towerId];
+    const def = resolveTowerDef(tower.towerId);
     if (def) drawTower(ctx, tower, def, selectedTower === tower);
   }
 
   for (const p of match.projectiles) {
+    if (Array.isArray(p.trail) && p.trail.length > 1) {
+      for (let i = 1; i < p.trail.length; i += 1) {
+        const a = i / p.trail.length;
+        ctx.globalAlpha = a * 0.48;
+        ctx.strokeStyle = p.color;
+        ctx.lineWidth = Math.max(1, (p.splash ? 3 : 2) * a);
+        ctx.beginPath();
+        ctx.moveTo(p.trail[i - 1].x, p.trail[i - 1].y);
+        ctx.lineTo(p.trail[i].x, p.trail[i].y);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+    }
     ctx.strokeStyle = p.color;
     ctx.lineWidth = p.splash ? 3 : 2;
     ctx.beginPath();
@@ -2195,17 +3109,26 @@ export function renderWaveDefense(ctx, match, { width = WAVE_DEFENSE_WORLD_W, he
     ctx.beginPath(); ctx.arc(p.x, p.y, p.splash ? 3 : 2, 0, TAU); ctx.fill();
   }
 
-  // Hourglass fields are drawn under the bodies so the slow zone is legible.
+  // Hourglass slow fields & Reveal Lantern true-sight rings
   for (const tower of match.towers) {
-    const field = WAVE_DEFENSE_TOWER_BY_ID[tower.towerId]?.field;
-    if (!field || tower.disabled > 0) continue;
-    ctx.fillStyle = 'rgba(200,180,255,0.045)';
-    ctx.beginPath(); ctx.arc(tower.x, tower.y, field.radius, 0, TAU); ctx.fill();
-    ctx.strokeStyle = 'rgba(200,180,255,0.28)';
-    ctx.lineWidth = 1;
-    ctx.setLineDash([6, 8]);
-    ctx.beginPath(); ctx.arc(tower.x, tower.y, field.radius, 0, TAU); ctx.stroke();
-    ctx.setLineDash([]);
+    if (tower.disabled > 0) continue;
+    const stats = towerStats(tower, match);
+    if (stats?.field) {
+      ctx.fillStyle = 'rgba(200,180,255,0.045)';
+      ctx.beginPath(); ctx.arc(tower.x, tower.y, stats.field.radius, 0, TAU); ctx.fill();
+      ctx.strokeStyle = 'rgba(200,180,255,0.28)';
+      ctx.lineWidth = 1;
+      ctx.setLineDash([6, 8]);
+      ctx.beginPath(); ctx.arc(tower.x, tower.y, stats.field.radius, 0, TAU); ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    if (stats?.revealRadius > 0) {
+      ctx.strokeStyle = 'rgba(169,230,214,0.22)';
+      ctx.lineWidth = 1;
+      ctx.setLineDash([4, 6]);
+      ctx.beginPath(); ctx.arc(tower.x, tower.y, stats.revealRadius, 0, TAU); ctx.stroke();
+      ctx.setLineDash([]);
+    }
   }
 
   for (const enemy of match.enemies) {
@@ -2263,4 +3186,332 @@ export function renderWaveDefense(ctx, match, { width = WAVE_DEFENSE_WORLD_W, he
     ctx.fillStyle = `rgba(255,186,105,${pulse})`;
     ctx.beginPath(); ctx.arc(18, 18, 3, 0, TAU); ctx.fill();
   }
+}
+
+// ── Scrollable Tower Dock UI Controller ────────────────────────────────────
+/**
+ * Mounts the v0.48.0 Scrollable Tower Dock into `container` with:
+ * - Sticky category filter tabs (All, Single, AoE, Control, Support, Econ)
+ * - Dirty-checked tower cards (affordability updated only on Ash threshold changes)
+ * - Top/bottom scroll fade masks
+ * - Wheel zoom prevention, touch drag-scroll + tap-to-select ghost, keyboard paging (Q/E or [/])
+ * - Mobile drawer toggle exposing `.defense-drawer-open` + `--defense-drawer-offset`
+ */
+export function mountDefenseTowerDock({
+  container,
+  battleEl = null,
+  getMatch = () => null,
+  onSelectTower = null,
+  onArmGhost = null,
+  catalog = DEFENSE_TOWERS,
+  bindWindowKeys = true,
+} = {}) {
+  if (!container || typeof document === 'undefined') return null;
+
+  let activeCategory = 'All';
+  let drawerOpen = false;
+  let ghostArmedTowerId = null;
+  let lastGold = null;
+  let lastSelectedId = null;
+  let lastCardSig = '';
+  const cardNodes = new Map();
+
+  container.classList.add('defense-dock');
+  container.innerHTML = '';
+
+  const toggleBtn = document.createElement('button');
+  toggleBtn.type = 'button';
+  toggleBtn.className = 'defense-dock-toggle';
+  toggleBtn.setAttribute('aria-expanded', 'false');
+  toggleBtn.textContent = 'TOWERS ▾';
+
+  const header = document.createElement('div');
+  header.className = 'defense-dock-header';
+  const title = document.createElement('span');
+  title.className = 'defense-dock-title';
+  title.textContent = 'TOWER DOCK';
+  const paging = document.createElement('div');
+  paging.className = 'defense-dock-paging';
+  const prevBtn = document.createElement('button');
+  prevBtn.type = 'button';
+  prevBtn.className = 'defense-dock-page-btn';
+  prevBtn.dataset.dockPage = '-1';
+  prevBtn.title = 'Previous Category (Q / [)';
+  prevBtn.textContent = 'Q';
+  const nextBtn = document.createElement('button');
+  nextBtn.type = 'button';
+  nextBtn.className = 'defense-dock-page-btn';
+  nextBtn.dataset.dockPage = '1';
+  nextBtn.title = 'Next Category (E / ])';
+  nextBtn.textContent = 'E';
+  paging.append(prevBtn, nextBtn);
+  header.append(title, paging);
+
+  const body = document.createElement('div');
+  body.className = 'defense-dock-body';
+
+  const tabsEl = document.createElement('div');
+  tabsEl.className = 'defense-dock-tabs';
+  tabsEl.setAttribute('role', 'tablist');
+  for (const cat of DEFENSE_TOWER_CATEGORIES) {
+    const tab = document.createElement('button');
+    tab.type = 'button';
+    tab.className = `defense-dock-tab${cat === activeCategory ? ' active' : ''}`;
+    tab.dataset.dockCategory = cat;
+    tab.setAttribute('role', 'tab');
+    tab.setAttribute('aria-selected', cat === activeCategory ? 'true' : 'false');
+    tab.textContent = cat;
+    tabsEl.appendChild(tab);
+  }
+
+  const scrollEl = document.createElement('div');
+  scrollEl.className = 'defense-dock-scroll';
+
+  const ghostBanner = document.createElement('div');
+  ghostBanner.className = 'defense-dock-ghost';
+
+  body.append(tabsEl, scrollEl, ghostBanner);
+  container.append(toggleBtn, header, body);
+
+  const filteredTowers = () => (
+    activeCategory === 'All'
+      ? catalog
+      : catalog.filter((t) => categorizeDefenseTower(t) === activeCategory)
+  );
+
+  const updateScrollMasks = () => {
+    const top = scrollEl.scrollTop > 2;
+    const bottom = scrollEl.scrollTop + scrollEl.clientHeight < scrollEl.scrollHeight - 2;
+    scrollEl.classList.toggle('fade-top', top);
+    scrollEl.classList.toggle('fade-bottom', bottom);
+  };
+
+  const renderCards = () => {
+    const list = filteredTowers();
+    const sig = `${activeCategory}:${list.map((t) => t.id).join(',')}`;
+    if (sig === lastCardSig) return;
+    lastCardSig = sig;
+    scrollEl.innerHTML = '';
+    cardNodes.clear();
+
+    list.forEach((tower, idx) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'defense-dock-card';
+      btn.dataset.wdTower = tower.id;
+      btn.dataset.dockCategory = categorizeDefenseTower(tower);
+      btn.style.setProperty('--tower-color', tower.color || '#d6b16f');
+
+      const img = document.createElement('img');
+      img.className = 'dd-thumb';
+      img.alt = tower.name;
+      img.src = blenderTowerRender(tower.id) || waveDefenseTowerIconDataUrl(tower.id);
+
+      const meta = document.createElement('div');
+      meta.className = 'dd-meta';
+      const nameEl = document.createElement('span');
+      nameEl.className = 'dd-name';
+      nameEl.textContent = tower.name;
+      const roleEl = document.createElement('span');
+      roleEl.className = 'dd-role';
+      const roleIcon = document.createElement('i');
+      roleIcon.className = 'dd-role-icon';
+      roleIcon.textContent = tower.roleIcon || tower.glyph || '•';
+      const dpsVal = tower.damage > 0 ? `${Math.round(tower.damage * (tower.rate || 1))} DPS` : categorizeDefenseTower(tower);
+      const roleText = document.createTextNode(dpsVal);
+      roleEl.append(roleIcon, roleText);
+      meta.append(nameEl, roleEl);
+
+      const right = document.createElement('div');
+      right.className = 'dd-right';
+      const costBadge = document.createElement('span');
+      costBadge.className = 'dd-cost';
+      costBadge.textContent = String(tower.cost);
+      right.appendChild(costBadge);
+      const hk = idx < 9 ? String(idx + 1) : (tower.hotkey || '');
+      if (hk && /^[1-9]$/.test(String(hk))) {
+        const hkBadge = document.createElement('span');
+        hkBadge.className = 'dd-hotkey';
+        hkBadge.textContent = String(hk);
+        right.appendChild(hkBadge);
+      }
+
+      btn.append(img, meta, right);
+      scrollEl.appendChild(btn);
+      cardNodes.set(tower.id, { btn, tower, costBadge, affordable: null, selected: null });
+    });
+    lastGold = null;
+    lastSelectedId = null;
+    updateScrollMasks();
+  };
+
+  const sync = (state = {}) => {
+    const match = state.match || getMatch?.();
+    const gold = state.gold ?? match?.gold ?? 0;
+    const selectedId = state.buildTowerId ?? match?.buildTowerId ?? null;
+    if (gold === lastGold && selectedId === lastSelectedId) return false;
+    lastGold = gold;
+    lastSelectedId = selectedId;
+
+    let changed = false;
+    for (const [id, entry] of cardNodes.entries()) {
+      const cost = match ? towerBuildCost(match, entry.tower) : entry.tower.cost;
+      const affordable = gold >= cost || Boolean(match?.sandbox?.infiniteAsh);
+      const isSelected = id === selectedId;
+      if (entry.costBadge.textContent !== String(cost)) {
+        entry.costBadge.textContent = String(cost);
+        changed = true;
+      }
+      if (entry.affordable !== affordable) {
+        entry.affordable = affordable;
+        entry.btn.classList.toggle('is-unaffordable', !affordable);
+        entry.btn.classList.toggle('disabled', !affordable);
+        changed = true;
+      }
+      if (entry.selected !== isSelected) {
+        entry.selected = isSelected;
+        entry.btn.classList.toggle('is-selected', isSelected);
+        entry.btn.classList.toggle('active', isSelected);
+        changed = true;
+      }
+    }
+    return changed;
+  };
+
+  const setFilter = (category) => {
+    if (!DEFENSE_TOWER_CATEGORIES.includes(category) || category === activeCategory) return activeCategory;
+    activeCategory = category;
+    tabsEl.querySelectorAll('.defense-dock-tab').forEach((tab) => {
+      const active = tab.dataset.dockCategory === category;
+      tab.classList.toggle('active', active);
+      tab.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+    renderCards();
+    sync();
+    return activeCategory;
+  };
+
+  const pageCategory = (delta = 1) => {
+    const idx = DEFENSE_TOWER_CATEGORIES.indexOf(activeCategory);
+    const nextIdx = (idx + delta + DEFENSE_TOWER_CATEGORIES.length) % DEFENSE_TOWER_CATEGORIES.length;
+    return setFilter(DEFENSE_TOWER_CATEGORIES[nextIdx]);
+  };
+
+  const setDrawerOpen = (open) => {
+    drawerOpen = !!open;
+    container.classList.toggle('is-open', drawerOpen);
+    container.setAttribute('data-drawer-open', drawerOpen ? 'true' : 'false');
+    toggleBtn.setAttribute('aria-expanded', drawerOpen ? 'true' : 'false');
+    toggleBtn.textContent = drawerOpen ? 'TOWERS ▴' : 'TOWERS ▾';
+    const root = document.documentElement;
+    root.classList.toggle('defense-drawer-open', drawerOpen);
+    root.classList.toggle('wd-drawer-open', drawerOpen);
+    root.setAttribute?.('data-drawer-open', drawerOpen ? 'true' : 'false');
+    root.style.setProperty('--defense-drawer-offset', drawerOpen ? '-264px' : '0px');
+    root.style.setProperty('--av-boss-drawer-lift', drawerOpen ? '-264px' : '0px');
+    if (document.body?.classList) document.body.classList.toggle('wd-drawer-open', drawerOpen);
+    if (battleEl) {
+      battleEl.classList.toggle('defense-drawer-open', drawerOpen);
+      battleEl.classList.toggle('drawer-open', drawerOpen);
+    }
+    return drawerOpen;
+  };
+
+  const selectTower = (towerId, { armGhost = false } = {}) => {
+    const match = getMatch?.();
+    if (match) waveDefenseSelectTower(match, towerId);
+    if (typeof onSelectTower === 'function') onSelectTower(towerId);
+    if (armGhost) {
+      ghostArmedTowerId = towerId;
+      ghostBanner.textContent = `TAP LANE SLOT TO PLACE: ${resolveTowerDef(towerId)?.name || towerId}`;
+      ghostBanner.classList.add('is-armed');
+      if (typeof onArmGhost === 'function') onArmGhost(towerId);
+    }
+    sync({ buildTowerId: towerId });
+  };
+
+  let touchStartY = 0;
+  let touchMoved = false;
+
+  const onTouchStart = (e) => {
+    touchStartY = e.touches?.[0]?.clientY ?? 0;
+    touchMoved = false;
+  };
+  const onTouchMove = (e) => {
+    const y = e.touches?.[0]?.clientY ?? touchStartY;
+    if (Math.abs(y - touchStartY) > 6) touchMoved = true;
+  };
+  const onWheel = (e) => {
+    // Prevent canvas map zoom while scrolling inside tower dock
+    e.stopPropagation();
+  };
+  const onClick = (e) => {
+    const pageBtn = e.target.closest('[data-dock-page]');
+    if (pageBtn) {
+      pageCategory(Number(pageBtn.dataset.dockPage) || 1);
+      return;
+    }
+    const tabBtn = e.target.closest('[data-dock-category]');
+    if (tabBtn && tabBtn.classList.contains('defense-dock-tab')) {
+      setFilter(tabBtn.dataset.dockCategory);
+      return;
+    }
+    if (e.target.closest('.defense-dock-toggle')) {
+      setDrawerOpen(!drawerOpen);
+      return;
+    }
+    const card = e.target.closest('.defense-dock-card');
+    if (card && !touchMoved) {
+      selectTower(card.dataset.wdTower, { armGhost: true });
+    }
+  };
+  const onKeyDown = (e) => {
+    if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+    const key = e.key;
+    if (key === 'q' || key === 'Q' || key === '[') pageCategory(-1);
+    else if (key === 'e' || key === 'E' || key === ']') pageCategory(1);
+    else if (/^[1-9]$/.test(key)) {
+      const list = filteredTowers();
+      const target = list[Number(key) - 1];
+      if (target) selectTower(target.id, { armGhost: false });
+    }
+  };
+
+  container.addEventListener('wheel', onWheel, { passive: true });
+  scrollEl.addEventListener('scroll', updateScrollMasks, { passive: true });
+  scrollEl.addEventListener('touchstart', onTouchStart, { passive: true });
+  scrollEl.addEventListener('touchmove', onTouchMove, { passive: true });
+  container.addEventListener('click', onClick);
+  if (bindWindowKeys && typeof window !== 'undefined') window.addEventListener('keydown', onKeyDown);
+
+  renderCards();
+  sync();
+
+  return {
+    element: container,
+    sync,
+    setFilter,
+    pageCategory,
+    setDrawerOpen,
+    toggleDrawer: () => setDrawerOpen(!drawerOpen),
+    selectTower,
+    getState: () => ({
+      category: activeCategory,
+      drawerOpen,
+      ghostArmedTowerId,
+      cardCount: cardNodes.size,
+      fadeTop: scrollEl.classList.contains('fade-top'),
+      fadeBottom: scrollEl.classList.contains('fade-bottom'),
+    }),
+    unmount: () => {
+      container.removeEventListener('wheel', onWheel);
+      scrollEl.removeEventListener('scroll', updateScrollMasks);
+      scrollEl.removeEventListener('touchstart', onTouchStart);
+      scrollEl.removeEventListener('touchmove', onTouchMove);
+      container.removeEventListener('click', onClick);
+      if (bindWindowKeys && typeof window !== 'undefined') window.removeEventListener('keydown', onKeyDown);
+      setDrawerOpen(false);
+      cardNodes.clear();
+    },
+  };
 }

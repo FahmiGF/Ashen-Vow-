@@ -49,6 +49,18 @@ import {
   waveDefenseSummary,
   endWaveDefense,
   renderWaveDefense,
+  waveDefenseUpgradeBranch,
+  setWaveDefenseHooks,
+  setWaveDefenseSandbox,
+  waveDefenseSpawnNow,
+  waveDefenseClearEnemies,
+  waveDefenseJumpToWave,
+  waveDefenseRelocateTower,
+  waveDefenseWipeTowers,
+  waveDefenseSetTowerBranch,
+  disposeWaveDefenseAssets,
+  mountDefenseTowerDock,
+  DEFENSE_TOWERS,
 } from '../src/wavedefense.js';
 import { SPIRAL_INTRO_CUTSCENE, SPIRAL_BOSS_CUTSCENE, cutsceneFor, cutsceneBeatAt, drawCutscene } from '../src/cutscene.js';
 import { TRACKS } from '../src/music.js';
@@ -783,4 +795,293 @@ test('every tower provides a distinct SVG icon and particle scale expands partic
   assert.ok(highMatch.particles.length > lowMatch.particles.length, `expected more particles (${highMatch.particles.length} vs ${lowMatch.particles.length})`);
   waveDefenseSetParticleScale(highMatch, 0.25);
   assert.equal(highMatch.particleScale, 0.25);
+});
+
+test('v0.48 difficulty tiers, mutators, and deterministic seeded replay integrate into Wave Defense', () => {
+  const pilgrim = createWaveDefense({ difficulty: 'pilgrim', seed: 101 });
+  assert.equal(pilgrim.lives, 30);
+  assert.equal(pilgrim.gold, Math.round(270 * 1.25));
+  assert.equal(pilgrim.useDefenseRoster, true);
+
+  const riftA = createWaveDefense({ difficulty: 'riftforged', mutators: ['silenced_spires', 'armored_tide'], seed: 777 });
+  const riftB = createWaveDefense({ difficulty: 'riftforged', mutators: ['armored_tide', 'silenced_spires'], seed: 777 });
+  assert.equal(riftA.lives, 10);
+  riftA.gold = 5000;
+  riftB.gold = 5000;
+  for (let i = 0; i < 4; i += 1) {
+    waveDefenseBuild(riftA, i, 'ash_ballista');
+    waveDefenseBuild(riftB, i, 'ash_ballista');
+  }
+  waveDefenseNextWave(riftA);
+  waveDefenseNextWave(riftB);
+  for (let i = 0; i < 60 * 18; i += 1) {
+    updateWaveDefense(riftA, 1 / 60);
+    updateWaveDefense(riftB, 1 / 60);
+  }
+  assert.deepEqual(
+    riftA.towers.map((t) => t.disabled),
+    riftB.towers.map((t) => t.disabled),
+    'Silenced Spires mutator produces identical deterministic replay state for same seed',
+  );
+
+  // Riftforged boss leak causes immediate defeat
+  const rfLeak = createWaveDefense({ difficulty: 'riftforged', seed: 9 });
+  rfLeak.phase = 'wave';
+  const boss = waveDefenseSpawnNow(rfLeak, 'vasska_bellwarden', 1, { traveled: rfLeak.map.pathLength })[0];
+  boss.pathIndex = rfLeak.map.path.length;
+  updateWaveDefense(rfLeak, 1 / 60);
+  assert.equal(rfLeak.phase, 'ended');
+  assert.equal(rfLeak.result, 'defeat');
+});
+
+test('Tier-3 A/B branching towers, stealth reveal, pullBack, phase lock, and Ash Refinery economy work in simulation', () => {
+  const m = createWaveDefense({ difficulty: 'vowbound', seed: 33 });
+  m.gold = 5000;
+  const ballista = waveDefenseBuild(m, 0, 'ash_ballista');
+  waveDefenseSelect(m, 0);
+  waveDefenseUpgrade(m);
+  waveDefenseUpgradeBranch(m, 'B');
+  assert.equal(ballista.level, 3);
+  assert.equal(ballista.branch, 'B');
+  assert.equal(waveDefenseTowerStats(ballista, m).multishot, 2);
+
+  const refinery = waveDefenseBuild(m, 1, 'ash_refinery');
+  waveDefenseSelect(m, 1);
+  waveDefenseUpgrade(m);
+  waveDefenseUpgradeBranch(m, 'B');
+  assert.equal(refinery.branch, 'B');
+
+  // Veil Stalker cannot be targeted until Reveal Lantern reveals it
+  const stalker = waveDefenseSpawnNow(m, 'veil_stalker', 1, { traveled: 10 })[0];
+  stalker.x = ballista.x + 20;
+  stalker.y = ballista.y;
+  m.phase = 'wave';
+  m.spawnQueue = [];
+  const shotsBefore = ballista.shots;
+  updateWaveDefense(m, 0.5);
+  assert.equal(ballista.shots, shotsBefore, 'stealthed Veil Stalker is untargetable without reveal');
+
+  const lantern = waveDefenseBuild(m, 2, 'reveal_lantern');
+  lantern.x = stalker.x;
+  lantern.y = stalker.y;
+  waveDefenseRefreshFields(m);
+  assert.ok(stalker.revealedTimer > 0, 'Reveal Lantern exposes Veil Stalker');
+
+  // Brood Husk splits into 3-4 Cinder Mites
+  const husk = waveDefenseSpawnNow(m, 'brood_husk', 1, { traveled: 100 })[0];
+  waveDefenseDamageEnemy(m, husk, 9999, { magic: true });
+  assert.ok(m.splitQueue.length >= 3 && m.splitQueue.length <= 4, 'Brood Husk splits into 3-4 Cinder Mites');
+
+  // Ironclad Juggernaut flat physical DR vs magic bypass
+  const jugg = waveDefenseSpawnNow(m, 'ironclad_juggernaut', 1, { traveled: 50 })[0];
+  const physHit = waveDefenseIncomingDamage(30, jugg, { magic: false });
+  const magicHit = waveDefenseIncomingDamage(30, jugg, { magic: true });
+  assert.ok(magicHit > physHit, 'magic bypasses flat physical DR');
+
+  // Aegis Bearer barrier absorbs damage before HP
+  const aegis = waveDefenseSpawnNow(m, 'aegis_bearer', 1, { traveled: 50 })[0];
+  const startHp = aegis.hp;
+  waveDefenseDamageEnemy(m, aegis, 40, { magic: true });
+  assert.ok(aegis.barrier < aegis.maxBarrier);
+  assert.equal(aegis.hp, startHp, 'barrier absorbs damage before HP drops');
+
+  // Phase Blinker blinks +120px at 50% HP unless Phase Anchored
+  const blinker = waveDefenseSpawnNow(m, 'phase_blinker', 1, { traveled: 60 })[0];
+  const prevTraveled = blinker.traveled;
+  waveDefenseDamageEnemy(m, blinker, blinker.maxHp * 0.6, { magic: true });
+  assert.ok(blinker.traveled - prevTraveled >= 115, 'Phase Blinker blinks +120px at <=50% HP');
+
+  // Banner Carrier stun immunity aura blocks stun
+  const banner = waveDefenseSpawnNow(m, 'banner_carrier', 1, { traveled: 80 })[0];
+  const ally = waveDefenseSpawnNow(m, 'cinder_mite', 1, { traveled: 82 })[0];
+  waveDefenseRefreshArmor(m);
+  assert.equal(ally.stunImmuneBonus, true);
+  assert.ok(banner);
+});
+
+test('5 Defense Bosses trigger lifecycle hooks, phase abilities, and sandbox bridge works cleanly', () => {
+  const events = [];
+  const m = createWaveDefense({ difficulty: 'ashborn', seed: 55 });
+  setWaveDefenseHooks(m, {
+    onBossAppear: (b) => events.push(['appear', b.bossId, b.phase]),
+    onBossPhase: (b, phase) => events.push(['phase', b.bossId, phase]),
+    onBossDefeat: (b) => events.push(['defeat', b.bossId]),
+    onBossLeak: (b) => events.push(['leak', b.bossId]),
+  });
+
+  m.gold = 5000;
+  const t1 = waveDefenseBuild(m, 0, 'ash_ballista');
+  const t2 = waveDefenseBuild(m, 1, 'pyre_mortar');
+  m.phase = 'wave';
+
+  // Vasska silences 2 nearest towers
+  const vasska = waveDefenseSpawnNow(m, 'vasska_bellwarden', 1, { traveled: 50 })[0];
+  vasska.x = t1.x + 15;
+  vasska.y = t1.y;
+  t2.x = vasska.x + 25;
+  t2.y = vasska.y;
+  vasska.bossAbilityTimer = 0.01;
+  updateWaveDefense(m, 0.02);
+  assert.ok(t1.disabled > 0 && t2.disabled > 0, 'Vasska silences 2 nearest towers');
+
+  // Malkor sheds plates at 66% & 33% HP and triggers phase hooks
+  const malkor = waveDefenseSpawnNow(m, 'malkor_siegebreaker', 1, { traveled: 60 })[0];
+  const armorBefore = malkor.armor;
+  waveDefenseDamageEnemy(m, malkor, malkor.maxHp * 0.45, { magic: true });
+  assert.equal(malkor.phase, 2);
+  assert.ok(malkor.armor < armorBefore);
+  waveDefenseDamageEnemy(m, malkor, malkor.maxHp * 0.45, { magic: true });
+  assert.equal(malkor.phase, 3);
+  waveDefenseDamageEnemy(m, malkor, malkor.maxHp * 2, { magic: true });
+  assert.ok(events.some(([e, id]) => e === 'appear' && id === 'malkor_siegebreaker'));
+  assert.ok(events.some(([e, id, p]) => e === 'phase' && id === 'malkor_siegebreaker' && p === 2));
+  assert.ok(events.some(([e, id, p]) => e === 'phase' && id === 'malkor_siegebreaker' && p === 3));
+  assert.ok(events.some(([e, id]) => e === 'defeat' && id === 'malkor_siegebreaker'));
+
+  // Orsella, Hollow Choir, and Rift Sovereign abilities
+  const orsella = waveDefenseSpawnNow(m, 'orsella_weaver', 1, { traveled: 100 })[0];
+  orsella.bossAbilityTimer = 0.01;
+  const twinA = waveDefenseSpawnNow(m, 'hollow_choir_twin', 1, { traveled: 100 })[0];
+  const twinB = waveDefenseSpawnNow(m, 'hollow_choir_twin', 1, { traveled: 90 })[0];
+  twinB.hp = Math.round(twinB.maxHp * 0.5);
+  twinA.bossAbilityTimer = 0.01;
+  const sovereign = waveDefenseSpawnNow(m, 'rift_sovereign', 1, { traveled: 100 })[0];
+  sovereign.bossAbilityTimer = 0.01;
+  updateWaveDefense(m, 0.02);
+  assert.ok(m.enemies.some((e) => e.type === 'web_cocoon'), 'Orsella spawns Web Cocoons');
+  assert.ok(twinB.hp > twinB.maxHp * 0.5, 'Hollow Choir heal link restores twin HP');
+  assert.ok(twinA.enrageTimer > 0, 'Hollow Choir triggers enrage');
+  assert.ok(m.enemies.some((e) => e.type === 'phase_blinker'), 'Rift Sovereign opens mid-lane Rift tear escort');
+
+  // Sandbox bridge helpers & telemetry
+  setWaveDefenseSandbox(m, { infiniteAsh: true, infiniteLives: true, freeUpgrades: true, zeroCooldowns: true });
+  assert.equal(m.gold, 999999);
+  assert.ok(waveDefenseRelocateTower(m, 0, 5));
+  assert.equal(waveDefenseSetTowerBranch(m, 5, 3, 'B').branch, 'B');
+  assert.ok(waveDefenseClearEnemies(m) > 0);
+  assert.equal(waveDefenseJumpToWave(m, 5), true);
+  assert.equal(m.wave, 5);
+  assert.ok(waveDefenseWipeTowers(m) > 0);
+  assert.ok(m.telemetry.totalDamage > 0);
+});
+
+test('2D Canvas graphic upgrade, asset disposal, and Scrollable Tower Dock UI controller work cleanly', () => {
+  const m = createWaveDefense({ difficulty: 'vowbound', seed: 12 });
+  m.gold = 5000;
+  const tower = waveDefenseBuild(m, 0, 'ash_ballista');
+  tower.recoil = 0.8;
+  tower.muzzleFlash = 0.08;
+  waveDefenseSelect(m, 0);
+  waveDefenseUpgrade(m);
+  waveDefenseUpgradeBranch(m, 'B');
+  m.projectiles.push({
+    x: 150, y: 150, lastX: 140, lastY: 140,
+    trail: [{ x: 130, y: 130 }, { x: 140, y: 140 }, { x: 150, y: 150 }],
+    color: '#d6b16f', splash: 0,
+  });
+  const enemy = waveDefenseSpawnNow(m, 'aegis_bearer', 1, { traveled: 40 })[0];
+  enemy.hitFlash = 0.1;
+
+  const calls = [];
+  const ctx = new Proxy({}, {
+    get(_target, prop) {
+      if (prop === 'canvas') return { width: 960, height: 540 };
+      if (prop === 'createLinearGradient') return () => ({ addColorStop() {} });
+      if (prop === 'measureText') return () => ({ width: 10 });
+      if (['fillStyle', 'strokeStyle', 'lineWidth', 'font', 'textAlign', 'globalAlpha', 'lineCap', 'lineJoin'].includes(prop)) return '';
+      return (...args) => { calls.push([prop, ...args]); };
+    },
+    set() { return true; },
+  });
+  assert.doesNotThrow(() => renderWaveDefense(ctx, m, { width: 960, height: 540, time: 1.5 }));
+  assert.ok(calls.some(([fn]) => fn === 'rotate'), 'turret head rotates separately from static plinth');
+  assert.doesNotThrow(() => disposeWaveDefenseAssets());
+
+  // Minimal DOM mock to verify Scrollable Tower Dock dirty checking, category tabs, paging & mobile drawer state
+  const makeNode = (tag = 'div') => {
+    const classes = new Set();
+    const attrs = new Map();
+    const listeners = new Map();
+    const children = [];
+    const node = {
+      tagName: tag.toUpperCase(),
+      children,
+      dataset: {},
+      style: { setProperty(k, v) { attrs.set(`style:${k}`, v); }, getPropertyValue(k) { return attrs.get(`style:${k}`) || ''; } },
+      scrollTop: 0,
+      scrollHeight: 600,
+      clientHeight: 240,
+      textContent: '',
+      _innerHTML: '',
+      get innerHTML() { return this._innerHTML; },
+      set innerHTML(v) { this._innerHTML = v; children.length = 0; },
+      classList: {
+        add: (...names) => names.forEach((n) => classes.add(n)),
+        remove: (...names) => names.forEach((n) => classes.delete(n)),
+        toggle: (n, force) => (force === undefined ? (classes.has(n) ? (classes.delete(n), false) : (classes.add(n), true)) : (force ? (classes.add(n), true) : (classes.delete(n), false))),
+        contains: (n) => classes.has(n),
+      },
+      setAttribute: (k, v) => attrs.set(k, String(v)),
+      getAttribute: (k) => attrs.get(k),
+      append: (...els) => children.push(...els),
+      appendChild: (el) => { children.push(el); return el; },
+      querySelectorAll: (sel) => {
+        const cls = sel.startsWith('.') ? sel.slice(1) : null;
+        const out = [];
+        const walk = (el) => {
+          for (const c of el.children || []) {
+            if (cls && c.classList?.contains(cls)) out.push(c);
+            walk(c);
+          }
+        };
+        walk(node);
+        return out;
+      },
+      addEventListener: (ev, fn) => {
+        if (!listeners.has(ev)) listeners.set(ev, []);
+        listeners.get(ev).push(fn);
+      },
+      removeEventListener: (ev, fn) => {
+        const arr = listeners.get(ev);
+        if (arr) listeners.set(ev, arr.filter((f) => f !== fn));
+      },
+      dispatchEvent: (ev) => {
+        for (const fn of listeners.get(ev.type) || []) fn(ev);
+      },
+    };
+    return node;
+  };
+  const prevDoc = globalThis.document;
+  globalThis.document = {
+    documentElement: makeNode('html'),
+    createElement: (tag) => makeNode(tag),
+    createTextNode: (t) => ({ nodeType: 3, textContent: t }),
+  };
+  try {
+    const container = makeNode('div');
+    const battleEl = makeNode('section');
+    const dock = mountDefenseTowerDock({
+      container,
+      battleEl,
+      getMatch: () => m,
+      catalog: DEFENSE_TOWERS,
+      bindWindowKeys: false,
+    });
+    assert.equal(dock.getState().cardCount, 12);
+    assert.equal(dock.sync({ gold: 5000, buildTowerId: 'ash_ballista' }), false, 'dirty check skips identical state');
+    assert.equal(dock.sync({ gold: 0, buildTowerId: 'ash_ballista' }), true, 'dirty check updates when affordability crosses threshold');
+    dock.setFilter('AoE');
+    assert.equal(dock.getState().category, 'AoE');
+    assert.ok(dock.getState().cardCount < 12);
+    dock.pageCategory(1);
+    assert.equal(dock.getState().category, 'Control');
+    dock.setDrawerOpen(true);
+    assert.equal(globalThis.document.documentElement.classList.contains('defense-drawer-open'), true);
+    assert.equal(globalThis.document.documentElement.style.getPropertyValue('--defense-drawer-offset'), '-264px');
+    assert.equal(battleEl.classList.contains('defense-drawer-open'), true);
+    dock.unmount();
+    assert.equal(globalThis.document.documentElement.classList.contains('defense-drawer-open'), false);
+  } finally {
+    globalThis.document = prevDoc;
+  }
 });

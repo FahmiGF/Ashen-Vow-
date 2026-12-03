@@ -140,11 +140,15 @@
 
 /* Battlefield */
 .wd-battle {
+  --defense-drawer-offset: 0px;
   position: absolute;
   inset: 0;
   z-index: 24;
   overflow: hidden;
   background: #080b09;
+}
+.wd-battle.defense-drawer-open {
+  --defense-drawer-offset: -264px;
 }
 .wd-battle canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
 .wd-hud {
@@ -221,6 +225,8 @@
   flex-direction: column;
   gap: 3px;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
   padding: 4px;
   border: 1px solid rgba(224, 177, 105, 0.13);
   background: rgba(5, 8, 6, 0.64);
