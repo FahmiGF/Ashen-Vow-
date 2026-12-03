@@ -1,25 +1,27 @@
-// Ashen Vow v0.48.0 — Blender 5.3.0 asset manifest & runtime image cache.
-// 35 GLB models + 50 EEVEE renders live under assets/blender/. The models are
-// authored by tools/blender-gen.py (headless bpy): 4 story characters, 6
-// campaign bosses, 24 Wave Defense towers and the campaign citadel kit.
-// Backdrops cover the campaign zones and the other playable modes.
+// Ashen Vow v0.49.0 — Blender 5.3.0 asset manifest, multi-angle 2D sprite
+// atlases, lazy mode-pack loader, and explicit lifecycle disposal guard.
+// All GLB models (LOD0 + 40-50% decimated LOD1 with packed WebP ORM+Albedo+
+// Emissive), EEVEE renders, and 2D defense sprite atlases live under
+// assets/blender/ and assets/sprites/defense/ (24 towers, 10 characters/bosses, 16 backdrops).
+
+const withLod1 = (glb) => glb.replace(/\.glb$/, '_lod1.glb');
 
 export const BLENDER_CHARACTER_ASSETS = [
-  { id: 'sovereign_seraph', glb: './assets/blender/characters/sovereign_seraph.glb', render: './assets/blender/renders/char_sovereign_seraph.png', bones: 12, clips: ['Idle', 'Walk', 'Attack'], role: 'Paid Class · Aurelia Sovereign' },
-  { id: 'devilish_scum', glb: './assets/blender/characters/devilish_scum.glb', render: './assets/blender/renders/char_devilish_scum.png', bones: 12, clips: ['Idle', 'Walk', 'Attack'], role: 'Arc IV Final Boss · The Devilish Scum' },
-  { id: 'blank_author', glb: './assets/blender/characters/blank_author.glb', render: './assets/blender/renders/char_blank_author.png', bones: 12, clips: ['Idle', 'Walk', 'Attack'], role: 'Unwritten Expanse Boss · The Blank Author' },
-  { id: 'treaty_breaker', glb: './assets/blender/characters/treaty_breaker.glb', render: './assets/blender/renders/char_treaty_breaker.png', bones: 12, clips: ['Idle', 'Walk', 'Attack'], role: 'Arc V Final Boss · The Treaty-Breaker' },
+  { id: 'sovereign_seraph', glb: './assets/blender/characters/sovereign_seraph.glb', lod1Glb: './assets/blender/characters/sovereign_seraph_lod1.glb', render: './assets/blender/renders/char_sovereign_seraph.png', bones: 12, clips: ['Idle', 'Walk', 'Attack'], role: 'Paid Class · Aurelia Sovereign' },
+  { id: 'devilish_scum', glb: './assets/blender/characters/devilish_scum.glb', lod1Glb: './assets/blender/characters/devilish_scum_lod1.glb', render: './assets/blender/renders/char_devilish_scum.png', bones: 12, clips: ['Idle', 'Walk', 'Attack'], role: 'Arc IV Final Boss · The Devilish Scum' },
+  { id: 'blank_author', glb: './assets/blender/characters/blank_author.glb', lod1Glb: './assets/blender/characters/blank_author_lod1.glb', render: './assets/blender/renders/char_blank_author.png', bones: 12, clips: ['Idle', 'Walk', 'Attack'], role: 'Unwritten Expanse Boss · The Blank Author' },
+  { id: 'treaty_breaker', glb: './assets/blender/characters/treaty_breaker.glb', lod1Glb: './assets/blender/characters/treaty_breaker_lod1.glb', render: './assets/blender/renders/char_treaty_breaker.png', bones: 12, clips: ['Idle', 'Walk', 'Attack'], role: 'Arc V Final Boss · The Treaty-Breaker' },
 ];
 
 // The six original campaign bosses. These are the first bosses a new player
-// meets, so they get real rigged models and portrait renders.
+// meets, so they get real rigged models (LOD0 + LOD1) and portrait renders.
 export const BLENDER_BOSS_ASSETS = [
-  { id: 'warden', kind: 'warden', glb: './assets/blender/characters/warden.glb', render: './assets/blender/renders/char_warden.png', bones: 7, clips: ['Idle', 'Walk', 'Attack'], role: 'Kampanye · Sir Mordrake, The Fallen Warden' },
-  { id: 'wyrm', kind: 'wyrm', glb: './assets/blender/characters/wyrm.glb', render: './assets/blender/renders/char_wyrm.png', bones: 7, clips: ['Idle', 'Walk', 'Attack'], role: 'Kampanye · Vhael, The Ashen Wyrm' },
-  { id: 'choir', kind: 'choir', glb: './assets/blender/characters/choir.glb', render: './assets/blender/renders/char_choir.png', bones: 6, clips: ['Idle', 'Walk', 'Attack'], role: 'Kampanye · The Hollow Choir' },
-  { id: 'oathbreaker', kind: 'oathbreaker', glb: './assets/blender/characters/oathbreaker.glb', render: './assets/blender/renders/char_oathbreaker.png', bones: 7, clips: ['Idle', 'Walk', 'Attack'], role: 'Kampanye · The Oathbreaker' },
-  { id: 'sporebound', kind: 'sporebound', glb: './assets/blender/characters/sporebound.glb', render: './assets/blender/renders/char_sporebound.png', bones: 7, clips: ['Idle', 'Walk', 'Attack'], role: 'Kampanye · The Sporebound' },
-  { id: 'root', kind: 'root', glb: './assets/blender/characters/root.glb', render: './assets/blender/renders/char_root.png', bones: 7, clips: ['Idle', 'Walk', 'Attack'], role: 'Kampanye · Root of the First Vow' },
+  { id: 'warden', kind: 'warden', glb: './assets/blender/characters/warden.glb', lod1Glb: './assets/blender/characters/warden_lod1.glb', render: './assets/blender/renders/char_warden.png', bones: 7, clips: ['Idle', 'Walk', 'Attack'], role: 'Kampanye · Sir Mordrake, The Fallen Warden' },
+  { id: 'wyrm', kind: 'wyrm', glb: './assets/blender/characters/wyrm.glb', lod1Glb: './assets/blender/characters/wyrm_lod1.glb', render: './assets/blender/renders/char_wyrm.png', bones: 7, clips: ['Idle', 'Walk', 'Attack'], role: 'Kampanye · Vhael, The Ashen Wyrm' },
+  { id: 'choir', kind: 'choir', glb: './assets/blender/characters/choir.glb', lod1Glb: './assets/blender/characters/choir_lod1.glb', render: './assets/blender/renders/char_choir.png', bones: 6, clips: ['Idle', 'Walk', 'Attack'], role: 'Kampanye · The Hollow Choir' },
+  { id: 'oathbreaker', kind: 'oathbreaker', glb: './assets/blender/characters/oathbreaker.glb', lod1Glb: './assets/blender/characters/oathbreaker_lod1.glb', render: './assets/blender/renders/char_oathbreaker.png', bones: 7, clips: ['Idle', 'Walk', 'Attack'], role: 'Kampanye · The Oathbreaker' },
+  { id: 'sporebound', kind: 'sporebound', glb: './assets/blender/characters/sporebound.glb', lod1Glb: './assets/blender/characters/sporebound_lod1.glb', render: './assets/blender/renders/char_sporebound.png', bones: 7, clips: ['Idle', 'Walk', 'Attack'], role: 'Kampanye · The Sporebound' },
+  { id: 'root', kind: 'root', glb: './assets/blender/characters/root.glb', lod1Glb: './assets/blender/characters/root_lod1.glb', render: './assets/blender/renders/char_root.png', bones: 7, clips: ['Idle', 'Walk', 'Attack'], role: 'Kampanye · Root of the First Vow' },
 ];
 
 export const BLENDER_TOWER_IDS = [
@@ -33,10 +35,19 @@ export const BLENDER_TOWER_IDS = [
 export const BLENDER_TOWER_ASSETS = BLENDER_TOWER_IDS.map((id) => ({
   id,
   glb: `./assets/blender/towers/${id}.glb`,
+  lod1Glb: `./assets/blender/towers/${id}_lod1.glb`,
   render: `./assets/blender/renders/tower_${id}.png`,
   bones: 2,
   clips: ['Idle', 'Fire'],
 }));
+
+export const DEFENSE_BOSS_IDS = [
+  'bone_colossus', 'ember_wyrm', 'plague_matriarch', 'iron_warden', 'frost_titan',
+  'ashen_sovereign', 'spiral_tyrant', 'lantern_devourer', 'spiral_choir',
+  'vasska', 'orsella', 'malkor', 'hollow_choir', 'rift_sovereign',
+];
+
+export const DEFENSE_SPRITE_MANIFEST_URL = './assets/sprites/defense/manifest.json';
 
 // One diorama per campaign zone plus the main non-campaign modes.
 export const BLENDER_BACKDROP_ASSETS = {
@@ -116,9 +127,19 @@ const MODE_BACKDROP = {
 const BLENDER_CHAR_MAP = Object.fromEntries(BLENDER_CHARACTER_ASSETS.map((a) => [a.id, a]));
 const BLENDER_BOSS_MAP = Object.fromEntries(BLENDER_BOSS_ASSETS.map((a) => [a.id, a]));
 const BLENDER_TOWER_MAP = Object.fromEntries(BLENDER_TOWER_ASSETS.map((a) => [a.id, a]));
-const _imgCache = new Map();
 
-export function loadBlenderImage(src) {
+// Tagged image cache so defense vs 3D assets can be disposed independently.
+const _imgCache = new Map();
+const _imgTags = new Map();
+
+function inferImageTag(src) {
+  if (!src) return 'other';
+  if (src.includes('/tower_') || src.includes('bg_wavedefense') || src.includes('/sprites/defense/')) return 'defense';
+  if (src.includes('/char_') || src.includes('/bg_')) return 'mode3d';
+  return 'other';
+}
+
+export function loadBlenderImage(src, tag = null) {
   if (!src || typeof Image === 'undefined') return null;
   let img = _imgCache.get(src);
   if (!img) {
@@ -126,6 +147,7 @@ export function loadBlenderImage(src) {
     img.decoding = 'async';
     img.src = src;
     _imgCache.set(src, img);
+    _imgTags.set(src, tag || inferImageTag(src));
   }
   return img.complete && img.naturalWidth > 0 ? img : null;
 }
@@ -145,8 +167,20 @@ export function blenderBossAsset(kind) {
   return story ? { ...story, kind: story.id } : null;
 }
 
+export function blenderBossGlb(kind, { lod = 0 } = {}) {
+  const asset = blenderBossAsset(kind);
+  if (!asset) return null;
+  return lod >= 1 ? (asset.lod1Glb || withLod1(asset.glb)) : asset.glb;
+}
+
 export function blenderTowerRender(id) {
   return BLENDER_TOWER_MAP[id]?.render || null;
+}
+
+export function blenderTowerGlb(id, { lod = 0 } = {}) {
+  const asset = BLENDER_TOWER_MAP[id];
+  if (!asset) return null;
+  return lod >= 1 ? (asset.lod1Glb || withLod1(asset.glb)) : asset.glb;
 }
 
 export function blenderBackdropForZone(zone) {
@@ -169,4 +203,330 @@ export function blenderBackdropForRoom(room) {
   if (byZone) return byZone;
   if (room.id >= 8 && room.id < 14) return BLENDER_BACKDROP_ASSETS.mycelial.render;
   return BLENDER_BACKDROP_ASSETS.ashen.render;
+}
+
+// ── Lazy 2D Defense Sprite Atlas Loader & Lifecycle Guard ──────────────────
+const _defensePack = {
+  state: 'idle', // idle | loading | ready | failed
+  epoch: 0,
+  promise: null,
+  manifest: null,
+  towersImage: null,
+  bossesImage: null,
+  bitmaps: new Set(),
+  objectUrls: new Set(),
+  error: null,
+};
+
+const _mode3dRenderers = new Set();
+const _mode3dBitmaps = new Set();
+const _mode3dObjectUrls = new Set();
+
+export function registerMode3dRenderer(renderer) {
+  if (renderer && typeof renderer.dispose === 'function') {
+    _mode3dRenderers.add(renderer);
+  }
+  return renderer;
+}
+
+async function decodeAtlasBlob(blob, { createImageBitmapImpl, urlImpl, ImageImpl } = {}) {
+  const createBitmap = createImageBitmapImpl ?? (typeof createImageBitmap === 'function' ? createImageBitmap : null);
+  if (createBitmap) {
+    const bitmap = await createBitmap(blob);
+    _defensePack.bitmaps.add(bitmap);
+    return { image: bitmap, url: null };
+  }
+  const urlApi = urlImpl ?? (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function' ? URL : null);
+  const Img = ImageImpl ?? (typeof Image !== 'undefined' ? Image : null);
+  if (urlApi && Img) {
+    const url = urlApi.createObjectURL(blob);
+    _defensePack.objectUrls.add(url);
+    const img = new Img();
+    img.decoding = 'async';
+    await new Promise((resolve, reject) => {
+      img.onload = resolve;
+      img.onerror = () => reject(new Error('atlas image decode failed'));
+      img.src = url;
+    });
+    return { image: img, url };
+  }
+  return { image: null, url: null };
+}
+
+export async function loadDefenseAssets(options = {}) {
+  if (_defensePack.state === 'ready' && _defensePack.manifest) {
+    return _defensePack;
+  }
+  if (_defensePack.state === 'loading' && _defensePack.promise) {
+    return _defensePack.promise;
+  }
+  const fetchFn = options.fetchImpl ?? (typeof fetch === 'function' ? fetch : null);
+  if (!fetchFn) {
+    _defensePack.state = 'failed';
+    _defensePack.error = 'fetch unavailable';
+    return _defensePack;
+  }
+
+  const baseDir = (options.baseUrl || './assets/sprites/defense/').replace(/\/?$/, '/');
+  const epoch = ++_defensePack.epoch;
+  _defensePack.state = 'loading';
+  _defensePack.error = null;
+
+  _defensePack.promise = (async () => {
+    try {
+      const mRes = await fetchFn(`${baseDir}manifest.json`, { cache: 'no-cache' });
+      if (!mRes.ok) throw new Error(`manifest HTTP ${mRes.status}`);
+      const manifest = await mRes.json();
+      if (epoch !== _defensePack.epoch) return _defensePack;
+
+      const loadSheet = async (sheetMeta, fallbackName) => {
+        if (!sheetMeta) return null;
+        const imgUrl = sheetMeta.image ? sheetMeta.image.replace(/^\.\/assets\/sprites\/defense\//, baseDir) : `${baseDir}${fallbackName}`;
+        const res = await fetchFn(imgUrl, { cache: 'no-cache' });
+        if (!res.ok) throw new Error(`${fallbackName} HTTP ${res.status}`);
+        const blob = await res.blob();
+        if (epoch !== _defensePack.epoch) return null;
+        const decoded = await decodeAtlasBlob(blob, options);
+        if (epoch !== _defensePack.epoch) {
+          decoded.image?.close?.();
+          if (decoded.url && typeof URL !== 'undefined') URL.revokeObjectURL?.(decoded.url);
+          return null;
+        }
+        return decoded.image;
+      };
+
+      const [towersImage, bossesImage] = await Promise.all([
+        loadSheet(manifest.towers, 'towers_atlas.webp'),
+        loadSheet(manifest.bosses, 'bosses_atlas.webp'),
+      ]);
+      if (epoch !== _defensePack.epoch) return _defensePack;
+
+      _defensePack.manifest = manifest;
+      _defensePack.towersImage = towersImage;
+      _defensePack.bossesImage = bossesImage;
+      _defensePack.state = 'ready';
+      return _defensePack;
+    } catch (err) {
+      if (epoch === _defensePack.epoch) {
+        _defensePack.state = 'failed';
+        _defensePack.error = String(err?.message || err);
+      }
+      return _defensePack;
+    } finally {
+      if (epoch === _defensePack.epoch) {
+        _defensePack.promise = null;
+      }
+    }
+  })();
+
+  return _defensePack.promise;
+}
+
+export function getDefenseAssetsState() {
+  return {
+    state: _defensePack.state,
+    ready: _defensePack.state === 'ready',
+    hasTowersAtlas: Boolean(_defensePack.towersImage),
+    hasBossesAtlas: Boolean(_defensePack.bossesImage),
+    towerCount: _defensePack.manifest?.towers ? Object.keys(_defensePack.manifest.towers.entries || {}).length : 0,
+    bossCount: _defensePack.manifest?.bosses ? Object.keys(_defensePack.manifest.bosses.entries || {}).length : 0,
+    error: _defensePack.error,
+  };
+}
+
+export function pickSpriteAngleIndex(angleRad = 0) {
+  const TAU = Math.PI * 2;
+  const normalized = (((Number(angleRad) || 0) % TAU) + TAU) % TAU;
+  return Math.round((normalized / TAU) * 8) % 8;
+}
+
+export function resolveDefenseSprite(kind, id) {
+  if (_defensePack.state !== 'ready' || !_defensePack.manifest) return null;
+  const category = kind === 'boss' || kind === 'bosses' ? 'bosses' : 'towers';
+  const sheet = _defensePack.manifest[category];
+  const image = category === 'bosses' ? _defensePack.bossesImage : _defensePack.towersImage;
+  if (!sheet || !image) return null;
+  const aliases = _defensePack.manifest.aliases?.[category] || {};
+  const resolvedId = sheet.entries?.[id] ? id : aliases[id];
+  const entry = resolvedId ? sheet.entries?.[resolvedId] : null;
+  if (!entry) return null;
+  return { id: resolvedId, image, sheet, entry };
+}
+
+function drawAtlasCell(ctx, image, cell, dx, dy, drawW, drawH) {
+  ctx.drawImage(image, cell.x, cell.y, cell.w, cell.h, dx, dy, drawW, drawH);
+}
+
+/**
+ * Render a pre-baked multi-angle defense tower from assets/sprites/defense/towers_atlas.webp.
+ * Draws: contact shadow -> static plinth base -> quantized-angle turret head -> additive emissive glow.
+ */
+export function drawDefenseTowerSprite(ctx, id, options = {}) {
+  if (!ctx) return false;
+  const resolved = resolveDefenseSprite('towers', id);
+  if (!resolved) return false;
+  const {
+    x = 0,
+    y = 0,
+    angle = 0,
+    recoil = 0,
+    emissive = 1,
+    shadow = true,
+    size = 48,
+  } = options;
+  const { image, entry } = resolved;
+  const angleIdx = pickSpriteAngleIndex(angle);
+  const half = size * 0.5;
+  const rx = recoil ? -Math.cos(angle) * recoil * 2.6 : 0;
+  const ry = recoil ? -Math.sin(angle) * recoil * 2.6 : 0;
+
+  if (shadow && entry.shadow) {
+    drawAtlasCell(ctx, image, entry.shadow, x - half, y - half, size, size);
+  }
+  if (entry.base) {
+    drawAtlasCell(ctx, image, entry.base, x - half, y - half, size, size);
+  }
+  const turretCell = entry.turret?.[angleIdx];
+  if (turretCell) {
+    drawAtlasCell(ctx, image, turretCell, x - half + rx, y - half + ry, size, size);
+  }
+  const emCell = entry.emissive?.[angleIdx];
+  if (emCell && emissive > 0.01) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = Math.max(0, Math.min(1, emissive));
+    drawAtlasCell(ctx, image, emCell, x - half + rx, y - half + ry, size, size);
+    ctx.restore();
+  }
+  return true;
+}
+
+/**
+ * Render a pre-baked multi-angle defense boss from assets/sprites/defense/bosses_atlas.webp.
+ */
+export function drawDefenseBossSprite(ctx, id, options = {}) {
+  if (!ctx) return false;
+  const resolved = resolveDefenseSprite('bosses', id);
+  if (!resolved) return false;
+  const {
+    x = 0,
+    y = 0,
+    angle = 0,
+    emissive = 1,
+    shadow = true,
+    size = 64,
+  } = options;
+  const { image, entry } = resolved;
+  const angleIdx = pickSpriteAngleIndex(angle);
+  const half = size * 0.5;
+
+  if (shadow && entry.shadow) {
+    drawAtlasCell(ctx, image, entry.shadow, x - half, y - half, size, size);
+  }
+  const bodyCell = entry.turret?.[angleIdx] || entry.base;
+  if (bodyCell) {
+    drawAtlasCell(ctx, image, bodyCell, x - half, y - half, size, size);
+  }
+  const emCell = entry.emissive?.[angleIdx];
+  if (emCell && emissive > 0.01) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = Math.max(0, Math.min(1, emissive));
+    drawAtlasCell(ctx, image, emCell, x - half, y - half, size, size);
+    ctx.restore();
+  }
+  return true;
+}
+
+function clearTaggedImages(tagToMatch) {
+  let cleared = 0;
+  for (const [src, tag] of Array.from(_imgTags.entries())) {
+    if (tag !== tagToMatch) continue;
+    const img = _imgCache.get(src);
+    if (img) {
+      try { img.src = ''; } catch { /* ignore */ }
+    }
+    _imgCache.delete(src);
+    _imgTags.delete(src);
+    cleared += 1;
+  }
+  return cleared;
+}
+
+export function disposeDefenseAssets(options = {}) {
+  _defensePack.epoch += 1;
+  let bitmapsClosed = 0;
+  for (const bitmap of _defensePack.bitmaps) {
+    try { bitmap?.close?.(); } catch { /* ignore */ }
+    bitmapsClosed += 1;
+  }
+  _defensePack.bitmaps.clear();
+
+  let urlsRevoked = 0;
+  const urlApi = options.urlImpl ?? (typeof URL !== 'undefined' ? URL : null);
+  for (const url of _defensePack.objectUrls) {
+    try { urlApi?.revokeObjectURL?.(url); } catch { /* ignore */ }
+    urlsRevoked += 1;
+  }
+  _defensePack.objectUrls.clear();
+
+  const imagesCleared = clearTaggedImages('defense');
+  _defensePack.manifest = null;
+  _defensePack.towersImage = null;
+  _defensePack.bossesImage = null;
+  _defensePack.promise = null;
+  _defensePack.error = null;
+  _defensePack.state = 'idle';
+
+  return { bitmapsClosed, urlsRevoked, imagesCleared };
+}
+
+export function disposeMode3dAssets(renderer = null, options = {}) {
+  const targets = new Set(_mode3dRenderers);
+  if (renderer) targets.add(renderer);
+  let renderersDisposed = 0;
+  const gpuTotals = { vaosDeleted: 0, buffersDeleted: 0, texturesDeleted: 0, programsDeleted: 0 };
+  for (const r of targets) {
+    if (typeof r?.dispose === 'function') {
+      const res = r.dispose();
+      if (res && typeof res === 'object') {
+        gpuTotals.vaosDeleted += res.vaosDeleted || 0;
+        gpuTotals.buffersDeleted += res.buffersDeleted || 0;
+        gpuTotals.texturesDeleted += res.texturesDeleted || 0;
+        gpuTotals.programsDeleted += res.programsDeleted || 0;
+      }
+      renderersDisposed += 1;
+    }
+    _mode3dRenderers.delete(r);
+  }
+
+  let bitmapsClosed = 0;
+  for (const bitmap of _mode3dBitmaps) {
+    try { bitmap?.close?.(); } catch { /* ignore */ }
+    bitmapsClosed += 1;
+  }
+  _mode3dBitmaps.clear();
+
+  let urlsRevoked = 0;
+  const urlApi = options.urlImpl ?? (typeof URL !== 'undefined' ? URL : null);
+  for (const url of _mode3dObjectUrls) {
+    try { urlApi?.revokeObjectURL?.(url); } catch { /* ignore */ }
+    urlsRevoked += 1;
+  }
+  _mode3dObjectUrls.clear();
+
+  const imagesCleared = clearTaggedImages('mode3d');
+  return { renderersDisposed, ...gpuTotals, bitmapsClosed, urlsRevoked, imagesCleared };
+}
+
+export function blenderAssetStats() {
+  return {
+    cachedImages: _imgCache.size,
+    defenseState: _defensePack.state,
+    defenseBitmaps: _defensePack.bitmaps.size,
+    defenseObjectUrls: _defensePack.objectUrls.size,
+    mode3dRenderers: _mode3dRenderers.size,
+    mode3dBitmaps: _mode3dBitmaps.size,
+    mode3dObjectUrls: _mode3dObjectUrls.size,
+  };
 }
