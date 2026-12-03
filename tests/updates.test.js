@@ -266,10 +266,20 @@ test('the 0.47.0 entry documents the Blender pipeline, online co-op and guard cu
   }
 });
 
-test('the latest update documents Godot 4.7 ENet multiplayer host/join and Masterplan sync', () => {
+test('the latest update documents Masterplan convergence, 3-slot save, AI 16 and The Last Vow finale', () => {
   const latest = LATEST_UPDATE;
-  assert.equal(latest.version, '0.49.0');
+  assert.equal(latest.version, '0.50.0');
   assert.equal(latest.version, GAME_VERSION);
+  const text = [latest.title, latest.summary, ...latest.highlights, ...(latest.fixes || [])].join(' ');
+  for (const pattern of [/995 ruang/i, /161 bos/i, /397 musuh/i, /Frostglass/i, /Cinder Maw/i, /Hollow Meridian/i, /The Last Vow/i, /Unbroken Oath/i, /src\/save\.js/, /src\/ai\/behaviours\.js/, /src\/boss_machines\//, /Sandbox/i, /LOD1/i]) {
+    assert.match(text, pattern);
+  }
+});
+
+test('the 0.49.0 entry documents Godot 4.7 ENet multiplayer host/join and Masterplan sync', () => {
+  const latest = UPDATE_LOG.find((entry) => entry.version === '0.49.0');
+  assert.ok(latest, 'the Godot multiplayer release remains in the log');
+  assert.equal(latest.version, '0.49.0');
   const text = [latest.title, latest.summary, ...latest.highlights, ...(latest.fixes || [])].join(' ');
   for (const pattern of [/Godot 4\.7/i, /ENet/i, /7000/, /NetworkManager/, /MultiplayerSpawner/, /MultiplayerSynchronizer/, /\/api\/godot/, /godotHostInfo/, /MASTERPLAN\.md/, /phase-5-convergence-and-v1\.md/]) {
     assert.match(text, pattern);

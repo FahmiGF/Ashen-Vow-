@@ -7,6 +7,24 @@ export { GAME_VERSION };
 
 export const UPDATE_LOG = [
   {
+    version: '0.50.0',
+    date: '3 Desember 2026',
+    title: 'UPDATE XL — MASTERPLAN CONVERGENCE, UNIFIED 3-SLOT SAVE, AI 16 ARKETIPE & THE LAST VOW (951–994)',
+    tag: '995 RUANG · 161 BOS · 397 MUSUH · BAB XI–XII · ARC VII MERIDIAN · ARC XII THE LAST VOW · TRUE ENDING · 3-SLOT SAVE SYSTEM · AI 7→16 · SANDBOX MODE · BOSS HUD · BLENDER LOD1/ATLAS · WAVE DEFENSE MATRIX',
+    summary:
+      'Konvergensi penuh seluruh cabang swarm dan implementasi fase Masterplan berikutnya: Sandbox Mode lazy-loaded, Boss Health HUD, Blender LOD0/LOD1 + atlas sprite 2D, matriks kesulitan Wave Defense + menara cabang Tier-3, sistem Save 3 Slot dengan migrasi otomatis & ekspor/impor checksum (src/save.js), ekspansi AI musuh 7→16 perilaku (src/ai/behaviours.js), mesin bos khusus (src/boss_machines/), serta penutup kisah kampanye 951–994 (BAB XI Frostglass Cathedral, BAB XII Cinder Maw, Arc VII The Hollow Meridian, dan Arc XII The Last Vow True Ending).',
+    highlights: [
+      'Penutup Kampanye Phase D (Ruang 951–994): BAB XI Frostglass Cathedral (951–956, Ysolde + kaca retak 2x pijakan + Warung Abu Bank 25%), BAB XII Cinder Maw (957–962, Gharrow + pasang magma menanjak), Arc VII The Hollow Meridian (963–982, menutup celah nomor arc terakhir di Peta Kisah, 5 bos sampai Meridian Oathbreaker), dan Arc XII The Last Vow (983–994, The Unbroken Oath 6 fase + True Ending & Oath Ledger) — total 995 ruang, 161 bos, 397 musuh.',
+      'Unified Save Layer (src/save.js): 3 slot profil terisolasi (ashen-vow-slot<1..3>-<area>-v1), migrasi non-destruktif key v0.49 ke Slot 1, debounce tulis ≤ 1/2s + flush lifecycle, rolling auto-backup, undo hapus 24 jam, serta ekspor/impor JSON ber-checksum FNV-1a.',
+      'Enemy AI 7→16 & Bespoke Boss Machines (src/ai/behaviours.js, src/boss_machines/index.js): 9 perilaku baru (shielder, pack, sniper, mimic, support, teleporter, kamikaze, trapper, phase-walker) ber-telegraph ≥ 0.35 dtk + mesin khusus Orsella ("All Nine Wicks") dan seluruh bos akhir.',
+      'Konvergensi Swarm & Blender LOD1/Atlases: Sandbox Mode lazy drawer (#btn-sandbox-menu), Boss Health HUD, 12 menara cabang Tier-3 & matriks Pilgrim–Overdrive di Wave Defense, plus GLB LOD0/LOD1 bertekstur WebP ORM & atlas sprite 24 menara / 14 bos.',
+    ],
+    fixes: [
+      'Menyatukan tools/blender-gen.py dan src/wavedefense.js tanpa kehilangan 32 gelombang Iron Choir atau 4 menara Blender baru (storm_lance, pyre_altar, twin_ballista, tithe_altar).',
+      'Menyelaraskan Peta Kisah (src/storymap.js), ZONES (src/zones.js), dan GODOT_MULTIPLAYER_CONFIG pada v0.50.0.',
+    ],
+  },
+  {
     version: '0.49.0',
     date: '3 Desember 2026',
     title: 'UPDATE XXXIX — GODOT 4.7 MULTIPLAYER (ENet HOST/JOIN) & MASTERPLAN SYNC',

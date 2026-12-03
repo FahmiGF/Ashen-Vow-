@@ -112,7 +112,7 @@ test('Arc IV The Rift is now unlocked and playable alongside the other arcs', ()
 
 test('shipped arcs claim rooms that exist in ALL_ROOMS', () => {
   const roomCount = ALL_ROOMS.length;
-  assert.equal(roomCount, 951, 'the room table is the reference count');
+  assert.equal(roomCount, 995, 'the room table is the reference count');
 
   const claims = STORY_ARCS.filter((arc) => /\d+ ruang/.test(arc.scope));
   assert.ok(claims.length >= 11);
@@ -124,9 +124,10 @@ test('shipped arcs claim rooms that exist in ALL_ROOMS', () => {
     total += count;
   }
 
-  // 474 authored arc rooms + 27 Arc IV Rift rooms (874-900) + 30 Unwritten Expanse rooms (901-930) + 20 Arc V Ashfall rooms (931-950) + 100 Echoes levels (14–113) + 100 Godfall floors
-  // (562–661) + 100 Infinite Frontiers (674–773) + 100 Overdrive (774–873) = 951.
-  assert.equal(total, 551);
+  // 474 authored arc rooms + 27 Arc IV Rift (874-900) + 30 Unwritten (901-930) + 20 Arc V Ashfall (931-950)
+  // + 6 Frostglass (951-956) + 6 Cinder Maw (957-962) + 20 Arc VII Meridian (963-982) + 12 Arc XII Last Vow (983-994)
+  // + 100 Echoes (14-113) + 100 Godfall (562-661) + 100 Frontiers (674-773) + 100 Overdrive (774-873) = 995.
+  assert.equal(total, 595);
   const echoes = storyArcFor('echoes');
   assert.match(echoes.scope, /100 level/);
   assert.equal(total + 100 + 100 + 100 + 100, roomCount);
@@ -213,8 +214,8 @@ test('every arc carries a guardian roster with exactly one final boss', () => {
       assert.ok(guardian.name && guardian.name.length > 2, `${arc.id} guardian needs a name`);
       assert.ok(Object.hasOwn(STORY_GUARDIAN_ROLES, guardian.role), `${arc.id}/${guardian.name} has an unknown role`);
       assert.ok(Object.hasOwn(STORY_GLYPHS, guardian.glyph), `${arc.id}/${guardian.name} has an unknown glyph`);
-      assert.ok(Number.isInteger(guardian.phases) && guardian.phases >= 1 && guardian.phases <= 5,
-        `${arc.id}/${guardian.name} needs a phase count between 1 and 5`);
+      assert.ok(Number.isInteger(guardian.phases) && guardian.phases >= 1 && guardian.phases <= 6,
+        `${arc.id}/${guardian.name} needs a phase count between 1 and 6`);
     }
   }
 });

@@ -961,7 +961,7 @@ export const GODOT_MULTIPLAYER_CONFIG = Object.freeze({
   transport: 'ENetMultiplayerPeer',
   defaultPort: 7000,
   maxPlayers: COOP_MAX_PLAYERS,
-  protocolVersion: 'v0.49.0',
+  protocolVersion: 'v0.50.0',
   projectDir: 'godot',
   mainScene: 'res://scenes/lobby.tscn',
   worldScene: 'res://scenes/world.tscn',

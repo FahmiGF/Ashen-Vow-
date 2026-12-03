@@ -1,4 +1,10 @@
-# Ashen Vow - v0.49.0
+# Ashen Vow - v0.50.0
+
+## v0.50.0 - Update XL: Masterplan Convergence, 3-Slot Save System, AI 7→16 & The Last Vow Finale (`951–994`)
+
+- **Campaign Finale Completed (`951–994`, Total `995` Rooms / `161` Bosses / `397` Enemies):** **BAB XI: Frostglass Cathedral** (`src/frostglass.js`, cracking glass platforms + 25% Ash Banking + Ysolde), **BAB XII: Cinder Maw** (`src/cindermaw.js`, rising lava tide + Gharrow), **Arc VII: The Hollow Meridian** (`src/meridian.js`, filling the missing Arc VII numeral + 5 bosses), and **Arc XII: The Last Vow** (`src/lastvow.js`, 6-phase *The Unbroken Oath* True Ending + `Oath Ledger`).
+- **Unified Save System (`src/save.js`) & AI Expansion (`src/ai/behaviours.js`, `src/boss_machines/`):** 3 isolated profile slots, non-destructive Slot 1 migration, FNV-1a checksummed JSON export/import, debounced flush, 9 new AI archetypes (`7 → 16`), and bespoke boss machines including Orsella's *All Nine Wicks*.
+- **Full Swarm Convergence:** Lazy-loaded Sandbox Mode drawer (`#btn-sandbox-menu`), Boss HUD (`src/boss_hud.js`), Blender LOD0/LOD1 WebP ORM + 2D sprite atlases, and Wave Defense branching towers + difficulty matrix unified cleanly with Iron Choir's 32 waves.
 
 ## v0.49.0 - Update XXXIX: Godot 4.7 ENet Multiplayer Host/Join & Masterplan Sync
 

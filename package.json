@@ -1,9 +1,9 @@
 {
   "name": "ashen-vow",
-  "version": "0.49.0",
+  "version": "0.50.0",
   "private": true,
   "type": "module",
-  "description": "Ashen Vow v0.49.0 - Update XXXIX: Godot 4.7 ENet Multiplayer Host/Join, Phase 5 Convergence PRD & Masterplan Sync",
+  "description": "Ashen Vow v0.50.0 - Update XL: Phase 5+ Convergence, 3-Slot Save System, Enemy AI 7-16, Boss Machines, Sandbox Mode & The Last Vow Finale (951-994)",
   "scripts": {
     "start": "node server.js",
     "host": "node server.js --host",
@@ -31,6 +31,7 @@
     "smoke:ashfall": "node tools/ashfall-smoke.mjs",
     "smoke:blender": "node tools/blender-smoke.mjs",
     "smoke:godot": "node tools/godot-smoke.mjs",
+    "smoke:masterplan": "node tools/masterplan-smoke.mjs",
     "assets:blender": "node tools/blender-build.mjs",
     "smoke:fallen": "node tools/fallen-smoke.mjs",
     "audit:gadgets": "node tools/gadget-audit.mjs",

@@ -6,7 +6,7 @@ extends Node
 
 const DEFAULT_PORT := 7000
 const MAX_PLAYERS := 4
-const PROTOCOL_VERSION := "v0.49.0"
+const PROTOCOL_VERSION := "v0.50.0"
 const WORLD_SCENE_PATH := "res://scenes/world.tscn"
 
 signal players_updated(players: Dictionary)

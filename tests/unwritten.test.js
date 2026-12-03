@@ -32,7 +32,7 @@ test('The Unwritten Expanse appends 30 rooms (901–930), 6 enemies, and 4 bosse
   assert.equal(Object.keys(UNWRITTEN_ENEMY_INFO).length, 6);
   assert.equal(Object.keys(UNWRITTEN_BOSS_INFO).length, 4);
   assert.equal(UNWRITTEN_ROOMS.length, 30);
-  assert.equal(ALL_ROOMS.length, 951);
+  assert.equal(ALL_ROOMS.length, 995);
   assert.equal(ALL_ROOMS[901].id, 901);
   assert.equal(ALL_ROOMS[930].id, 930);
   assert.equal(ALL_ROOMS[930].boss, 'unwritten_blank_author');

@@ -1,2 +1,2 @@
 // Lightweight single source of truth for the active game version.
-export const GAME_VERSION = '0.49.0';
+export const GAME_VERSION = '0.50.0';

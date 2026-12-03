@@ -45,7 +45,7 @@ test('Arc V The Ashfall Accord appends 20 rooms (931–950), 6 enemies, and 5 bo
   assert.equal(Object.keys(ASHFALL_ENEMY_INFO).length, 6);
   assert.equal(Object.keys(ASHFALL_BOSS_INFO).length, 5);
   assert.equal(ASHFALL_ROOMS.length, 20);
-  assert.equal(ALL_ROOMS.length, 951);
+  assert.equal(ALL_ROOMS.length, 995);
   assert.equal(ALL_ROOMS[931].id, 931);
   assert.equal(ALL_ROOMS[950].id, 950);
   assert.equal(ALL_ROOMS[950].boss, 'ashfall_treaty_breaker');

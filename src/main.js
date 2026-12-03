@@ -1046,6 +1046,9 @@ import {
   GODOT_MULTIPLAYER_CONFIG,
   godotHostInfo,
 } from './coop.js';
+import { SaveManager, attachLifecycleFlush } from './save.js';
+import { ALL_AI_BEHAVIOURS } from './ai/behaviours.js';
+import { computeOathLedger } from './lastvow.js';
 
 const $ = (id) => document.getElementById(id);
 const FIXED = 1 / 120;
@@ -16015,6 +16018,27 @@ $('btn-ashfall-menu')?.addEventListener('click', () => showAshfallScreen());
 $('btn-ashfall-back')?.addEventListener('click', () => showMenu());
 $('btn-store-menu')?.addEventListener('click', () => showStoreScreen());
 $('btn-store-back')?.addEventListener('click', () => showMenu());
+let sandboxMountPromise = null;
+async function openSandboxDrawer() {
+  try {
+    if (!sandboxMountPromise) sandboxMountPromise = import('./sandbox_ui.js');
+    const mod = await sandboxMountPromise;
+    return mod.mountSandbox({
+      getState: () => ({ wave: wdState?.wave || 1, enemies: game?.enemies || [], towers: wdState?.towers || [], gold: wdState?.gold || 9999 }),
+      spawnEnemy: (type, count = 1) => {
+        for (let i = 0; i < count; i += 1) {
+          game.spawnEnemy?.({ type, x: 420 + i * 36, minX: 80, maxX: 1320 });
+        }
+      },
+      clearEnemies: () => { if (Array.isArray(game?.enemies)) game.enemies.length = 0; },
+    }, { open: true });
+  } catch (err) {
+    sandboxMountPromise = null;
+    showToast(`Gagal memuat Sandbox UI: ${err?.message || err}`, 2600);
+    return null;
+  }
+}
+$('btn-sandbox-menu')?.addEventListener('click', () => { void openSandboxDrawer(); });
 $('sigil-badge')?.addEventListener('click', () => {
   if (started && menuView === 'none' && game.state === 'playing') {
     const res = game.inkSeverance();
@@ -21946,7 +21970,38 @@ Object.defineProperties(window.__ashen, {
       });
     },
   },
+  saveSlots: {
+    configurable: true,
+    get() {
+      const mgr = new SaveManager(typeof localStorage !== 'undefined' ? localStorage : null);
+      mgr.migrateLegacyToSlot1();
+      return {
+        activeSlot: mgr.getActiveSlot(),
+        slots: mgr.listSlotSummaries(),
+      };
+    },
+  },
+  aiBehaviours: {
+    configurable: true,
+    get() {
+      return ALL_AI_BEHAVIOURS.slice();
+    },
+  },
+  oathLedger: {
+    configurable: true,
+    get() {
+      return computeOathLedger(progress);
+    },
+  },
+  openSandbox: {
+    configurable: true,
+    value: openSandboxDrawer,
+  },
 });
+
+const _globalSaveMgr = new SaveManager(typeof localStorage !== 'undefined' ? localStorage : null);
+_globalSaveMgr.migrateLegacyToSlot1();
+attachLifecycleFlush(_globalSaveMgr);
 
 updateVoiceBadge();
 void refreshVoiceStatus();

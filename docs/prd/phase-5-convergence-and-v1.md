@@ -258,15 +258,11 @@ Each task is sized **S/M (1–5 files)** with explicit verification so work can 
 - [ ] **Task 1 (`S`): Clean working tree & fast-forward `main` to `v0.48.0`**
   - Inspect/delete or commit `docs/_bossdump.txt`; fast-forward `main` to `feat/boss-voice` (`b596546`).
   - *Verify:* `git status` clean; `git rev-parse main` === `git rev-parse feat/boss-voice`; `npm test` green.
-- [ ] **Task 2 (`M`): Merge `swarm-boss-hud-d8035a17` & `swarm-sandbox-1f065582`**
-  - Cherry-pick/merge `boss_hud` and `sandbox` onto `main`; wire Sandbox lazily into menu & `window.__ashen`.
-  - *Verify:* `npm test` green with `tests/boss_hud.test.js`, `tests/bossvoice.test.js`, `tests/sandbox.test.js`; Chrome smoke passes.
-- [ ] **Task 3 (`M`): Reconcile `swarm-blender-assets-79d2b73a` & `swarm-defense-content-b81540c3`**
-  - Rebase Blender LOD1/atlas pipeline onto `v0.48.0`'s 24 towers; merge Defense content matrix without dropping `v0.48.0` waves 25–32 / Iron Choir mechanics.
-  - *Verify:* `npm run smoke:blender`, `npm run smoke:wavedefense`, and `npm test` all pass; regenerate `docs/asset-inventory.md`.
-- [ ] **Task 4 (`S`): Reconcile docs & cut `v0.49.0`**
-  - Triage `feat/cinematic-trailer` & `feat/ui-art-refresh`, prune merged worktrees, sync `MASTERPLAN.md`, `CLAUDE.md`, `README.md`, `src/updates.js`, `src/version.js`, and `package.json` to `0.49.0`.
-  - *Verify:* `tests/docs.test.js` & `tests/updates.test.js` pass.
+- [x] **Task 2 (`M`): Merge `swarm-boss-hud-d8035a17` & `swarm-sandbox-1f065582`**
+  - Cherry-pick/merge `boss_hud` and `sandbox` onto `feat/boss-voice` (`v0.50.0`); wire Sandbox lazily into menu (`#btn-sandbox-menu`) & `window.__ashen.openSandbox`.
+- [x] **Task 3 (`M`): Reconcile `swarm-blender-assets-79d2b73a` & `swarm-defense-content-b81540c3`**
+  - Rebase Blender LOD1/atlas pipeline onto `v0.48.0`'s 24 towers; merge Defense content matrix cleanly with `v0.48.0` waves 25–32 / Iron Choir mechanics.
+- [x] **Task 4+ (`L`): Phase B2 (`src/save.js` 3-slot), Phase C1 (`src/ai/behaviours.js` 16 behaviors), Phase C2 (`src/boss_machines/`), & Phase D Story Finale (`951–994`: `frostglass.js`, `cindermaw.js`, `meridian.js`, `lastvow.js`) implemented at `v0.50.0`.**
 - [ ] **Task 5 (`M`): First `v0.50.0` vertical slice — extract Wave Defense, Pirate Tide, & MOBA UIs + lazy CSS**
   - Move UI/render bindings out of `src/main.js` into `src/modes/*_ui.js` with `ensureStylesheet(...)` and `src/ui/debug_hooks.js` async proxies.
   - *Verify:* `tools/boot-probe.mjs` shows cold JS & CSS drop; `smoke:wavedefense`, `smoke:pirates`, `smoke:moba` pass.

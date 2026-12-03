@@ -8,12 +8,12 @@
 import { performance } from 'node:perf_hooks';
 import { AshenGame } from '../src/core.js';
 
-function buildGame() {
+function buildGame(extraEnemies = 9) {
   const game = new AshenGame();
   game.enterRoom(7);
   game.boss.invuln = 999;
-  for (let i = 0; i < 9; i += 1) {
-    game.spawnEnemy({ type: 'wraith', x: 120 + i * 110, minX: 60, maxX: 1300 });
+  for (let i = 0; i < extraEnemies; i += 1) {
+    game.spawnEnemy({ type: 'wraith', x: 100 + ((i * 85) % 1160), minX: 60, maxX: 1300 });
   }
   for (let i = 0; i < 160; i += 1) {
     game.spawnPlayerProjectile('flame_orb', {
@@ -34,8 +34,8 @@ function buildGame() {
   return game;
 }
 
-function run(label, compact) {
-  const game = buildGame();
+function run(label, compact, extraEnemies = 9) {
+  const game = buildGame(extraEnemies);
   if (!compact) {
     game.compactRemoved = function filterRemoved(list, field) {
       const kept = field === 'life' ? list.filter((f) => f.life > 0) : list.filter((x) => !x.dead);
@@ -57,7 +57,11 @@ function run(label, compact) {
 
 console.log('Ashen Vow simulation benchmark (room 7, 10 enemies, 160 projectiles, 220 fx)');
 console.log('─'.repeat(76));
-const baseline = run('Array#filter (old)', false);
-const shipped = run('in-place compaction', true);
+const baseline = run('Array#filter (old)', false, 9);
+const shipped = run('in-place compaction', true, 9);
 console.log('─'.repeat(76));
-console.log(`speedup: ${(shipped / baseline).toFixed(2)}x`);
+console.log(`speedup (10-enemy): ${(shipped / baseline).toFixed(2)}x`);
+console.log('\n40-enemy scenario (room 7, 40 enemies, 160 projectiles, 220 fx)');
+console.log('─'.repeat(76));
+const shipped40 = run('40-enemy fixed-step', true, 39);
+console.log(`40-enemy throughput: ${Math.round(shipped40).toLocaleString()} steps/s`);

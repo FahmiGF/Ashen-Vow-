@@ -15,7 +15,7 @@
 // secret) and a procedural glyph, so the map can draw boss icons without any
 // image assets.
 
-export const STORY_CURRENT_ID = 'arc11';
+export const STORY_CURRENT_ID = 'lastvow';
 
 export const STORY_ARCS = [
   {
@@ -366,7 +366,91 @@ export const STORY_ARCS = [
       'Empat fase, 1.180 HP, dan satu syarat: Cistern harus sudah dibuka sebelum nyala ini muncul.',
     ],
     cast: ['Orsella, The Wickbearer', 'Wick Moth', 'Lantern Wisp', 'Taper Hound'],
-    note: 'Titik cerita paling jauh saat ini (v0.47.0). Arc IV dan Arc V kini playable di antara Arc III dan Arc VI; Arc XII — The Last Vow — baru rencana di MASTERPLAN.md.',
+    note: 'Transisi menuju BAB XI Frostglass Cathedral, Cinder Maw, Arc VII Meridian, dan Arc XII Last Vow.',
+  },
+  {
+    id: 'frostglass',
+    kind: 'side',
+    numeral: 'BAB XI',
+    title: 'FROSTGLASS CATHEDRAL',
+    subtitle: 'Kaca retak dua pijakan, dan Warung Abu tersembunyi.',
+    color: '#88d4ff',
+    era: 'v0.50.0',
+    scope: '6 ruang · 951–956',
+    chapters: 6,
+    bosses: 1,
+    summary:
+      'Katedral kaca membeku di lereng utara menyimpan pijakan kristal yang retak pada pijakan pertama dan pecah pada pijakan kedua, serta brankas Warung Abu untuk menitipkan 25% abu sebelum menghadapi Ysolde, the Glass Abbess.',
+    beats: [
+      'Empat serambi kaca rapuh menguji ketepatan lompatan dan menghadapi Prism Halberdier.',
+      'Gudang Abu Biara membuka penitipan 25% abu (nonaktif pada mode Nightmare/Abyssal).',
+      'Ysolde, the Glass Abbess bertarung tiga fase di puncak lantai kristal.',
+    ],
+    cast: ['Ysolde, the Glass Abbess', 'Prism Halberdier', 'Glass Choir Acolyte'],
+    note: 'BAB XI (951–956) membuka penurunan ke Cinder Maw.',
+  },
+  {
+    id: 'cindermaw',
+    kind: 'side',
+    numeral: 'BAB XII',
+    title: 'CINDER MAW',
+    subtitle: 'Pasang magma naik dan kaldera terakhir di bawah altar.',
+    color: '#ff7038',
+    era: 'v0.50.0',
+    scope: '6 ruang · 957–962',
+    chapters: 6,
+    bosses: 1,
+    summary:
+      'Lubang magma di bawah katedral memaksa penjaga terus naik di atas platform basalt saat permukaan lahar menanjak sebelum berhadapan empat fase dengan Gharrow, Maw of Cinders.',
+    beats: [
+      'Empat jalur basalt di atas pasang lahar yang bergerak naik-turun.',
+      'Basalt Cinder Stalker dan Slag Furnace Guard berjaga di batu pijakan tinggi.',
+      'Gharrow, Maw of Cinders menyapu kaldera dengan empat fase erupsi.',
+    ],
+    cast: ['Gharrow, Maw of Cinders', 'Slag Furnace Guard', 'Basalt Cinder Stalker'],
+    note: 'BAB XII (957–962) menjembatani perjalanan menuju Arc VII The Hollow Meridian.',
+  },
+  {
+    id: 'meridian',
+    kind: 'main',
+    numeral: 'ARC VII',
+    title: 'THE HOLLOW MERIDIAN',
+    subtitle: 'Angka tujuh yang lama kosong, diisi gema masa depan.',
+    color: '#6ce6d4',
+    era: 'v0.50.0',
+    scope: '20 ruang · 963–982',
+    chapters: 5,
+    bosses: 5,
+    summary:
+      'Meridian Kosong akhirnya menutup celah nomor ARC VII yang sebelumnya kosong di kronologi. Dua puluh ruang menembus bayangan masa depan Mordrake dan Vhael sebelum memuncak pada Meridian Oathbreaker.',
+    beats: [
+      'Melengkapi urutan ARC I–XII tanpa lagi angka arc yang kosong.',
+      'Melawan lima penjaga kronologi: Clockmaid, Future Mordrake, Future Vhael, The Hollow Hour, dan Meridian Oathbreaker.',
+      'Membuka gerbang menuju Arc XII: The Last Vow di puncak terakhir.',
+    ],
+    cast: ['Meridian Oathbreaker', 'Future Mordrake', 'Future Vhael', 'The Hollow Hour'],
+    note: 'Arc VII kini aktif dan playable (963–982).',
+  },
+  {
+    id: 'lastvow',
+    kind: 'main',
+    numeral: 'ARC XII',
+    title: 'THE LAST VOW',
+    subtitle: 'Sumpah terakhir sebelum mahkota bara benar-benar tenang.',
+    color: '#ffe082',
+    era: 'v0.50.0',
+    scope: '12 ruang · 983–994',
+    chapters: 3,
+    bosses: 3,
+    summary:
+      'Akhir kampanye utama dari Gerbang Abu (0) hingga Takhta Sumpah Abadi (994). Tiga bos — Ash Regent, The Last Warden, dan The Unbroken Oath dalam enam fase — membuka True Ending dan Oath Ledger.',
+    beats: [
+      'Tiga babak beruntun: Tangga Peziarah, Benteng Penjaga Terakhir, dan Takhta Sumpah Abadi.',
+      'The Unbroken Oath memadukan mekanik lintas Arc I–XI dalam enam fase berturut-turut.',
+      'Kemenangan membuka True Ending dan meringkas perjalanan lengkap dalam Oath Ledger.',
+    ],
+    cast: ['The Unbroken Oath', 'The Last Warden', 'Ash Regent'],
+    note: 'True Ending Arc XII aktif penuh hingga ruang 994.',
   },
 ];
 
@@ -519,6 +603,24 @@ export const STORY_GUARDIANS = {
   ],
   arc11: [
     { name: 'Orsella', title: 'The Wickbearer', role: 'final', glyph: 'flame', phases: 4 },
+  ],
+  frostglass: [
+    { name: 'Ysolde, the Glass Abbess', title: 'Kepala Biara Kaca Beku', role: 'final', glyph: 'mirror', phases: 3 },
+  ],
+  cindermaw: [
+    { name: 'Gharrow, Maw of Cinders', title: 'Penelan Bara Abadi', role: 'final', glyph: 'flame', phases: 4 },
+  ],
+  meridian: [
+    { name: 'Meridian Clockmaid', title: 'Penjaga Jarum Pertama', role: 'story', glyph: 'gear', phases: 3 },
+    { name: 'Future Mordrake', title: 'Bayangan Warden Masa Depan', role: 'story', glyph: 'shield', phases: 3 },
+    { name: 'Future Vhael', title: 'Naga Abu Abadi', role: 'story', glyph: 'wyrm', phases: 4 },
+    { name: 'The Hollow Hour', title: 'Jam Tanpa Detak', role: 'story', glyph: 'bell', phases: 4 },
+    { name: 'Meridian Oathbreaker', title: 'Penguasa Arc VII', role: 'final', glyph: 'crown', phases: 5 },
+  ],
+  lastvow: [
+    { name: 'Ash Regent', title: 'Pemangku Abu Terakhir', role: 'story', glyph: 'blade', phases: 3 },
+    { name: 'The Last Warden', title: 'Penjaga Takhta Terakhir', role: 'story', glyph: 'shield', phases: 4 },
+    { name: 'The Unbroken Oath', title: 'Final Boss · Arc XII', role: 'final', glyph: 'crown', phases: 6 },
   ],
 };
 

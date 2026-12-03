@@ -9,6 +9,10 @@ import { FAIRY_ZONE } from './fairy.js';
 import { RIFT_ZONE } from './rift.js';
 import { UNWRITTEN_ZONE } from './unwritten.js';
 import { ASHFALL_ZONE } from './ashfall.js';
+import { FROSTGLASS_ZONE } from './frostglass.js';
+import { CINDERMAW_ZONE } from './cindermaw.js';
+import { MERIDIAN_ZONE } from './meridian.js';
+import { LASTVOW_ZONE } from './lastvow.js';
 
 export const ZONES = {
   ashen: {
@@ -229,6 +233,20 @@ ZONES[ASHFALL_ZONE.id] = {
   particle: ASHFALL_ZONE.particle,
   palette: { ...ASHFALL_ZONE.palette },
 };
+
+for (const zoneDef of [FROSTGLASS_ZONE, CINDERMAW_ZONE, MERIDIAN_ZONE, LASTVOW_ZONE]) {
+  ZONES[zoneDef.id] = {
+    id: zoneDef.id,
+    name: zoneDef.name,
+    subtitle: zoneDef.localName,
+    color: zoneDef.color,
+    mapColor: zoneDef.color,
+    music: zoneDef.music,
+    bossMusic: zoneDef.bossMusic,
+    particle: zoneDef.particle,
+    palette: { ...zoneDef.palette },
+  };
+}
 
 export const ZONE_IDS = Object.keys(ZONES);
 export const ZONE_LIST = Object.values(ZONES);
