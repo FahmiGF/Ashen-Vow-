@@ -1,0 +1,603 @@
+/* Ashen Vow — Bottom-Screen Boss Health HUD, Warning Banner, Wave Preview & Subtitle Toast
+   Lazy-loaded on demand when entering boss/defense encounters. */
+
+.av-boss-hud-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 48;
+  pointer-events: none;
+  font-family: var(--font-display, 'Cinzel', Georgia, serif);
+  color: var(--parchment, #e9dcc2);
+  --av-boss-drawer-lift: 0px;
+  --av-subtitle-bg-alpha: 0.84;
+}
+
+/* ── Boss Warning Banner (1.2s crimson/ash vignette pulse + directional arrow) ── */
+.av-boss-warning {
+  position: fixed;
+  inset: 0;
+  z-index: 49;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 180ms ease-out;
+}
+
+.av-boss-warning.is-active {
+  opacity: 1;
+}
+
+.av-boss-warning-vignette {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    ellipse at center,
+    transparent 44%,
+    rgba(130, 24, 24, 0.28) 78%,
+    rgba(168, 34, 34, 0.56) 100%
+  );
+  animation: avBossVignettePulse 1200ms ease-in-out 1 forwards;
+}
+
+.av-boss-warning-card {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 22px;
+  max-width: min(520px, calc(100vw - 32px));
+  border: 1px solid rgba(214, 114, 72, 0.65);
+  background: linear-gradient(180deg, rgba(24, 11, 10, 0.94), rgba(11, 7, 7, 0.92));
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.78), 0 0 28px rgba(168, 50, 50, 0.34);
+  animation: avBossBannerIn 1200ms cubic-bezier(0.22, 1, 0.36, 1) 1 forwards;
+}
+
+.av-boss-warning-arrow {
+  width: 34px;
+  height: 34px;
+  flex: 0 0 34px;
+  display: grid;
+  place-items: center;
+  border: 1px solid rgba(232, 193, 132, 0.45);
+  background: rgba(168, 50, 50, 0.24);
+  color: #ffb88c;
+  font-size: 16px;
+  transform: rotate(var(--av-lane-angle, 0deg));
+}
+
+.av-boss-warning-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.av-boss-warning-eyebrow {
+  font-size: 9px;
+  letter-spacing: 0.22em;
+  color: #ff9f7d;
+  text-transform: uppercase;
+}
+
+.av-boss-warning-name {
+  font-size: clamp(14px, 2vw, 19px);
+  letter-spacing: 0.14em;
+  color: #f6e7c9;
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.av-boss-warning-epithet {
+  font-family: var(--font-body, Georgia, serif);
+  font-style: italic;
+  font-size: 12px;
+  color: #cbb695;
+}
+
+/* Toned down for Anti-Jumpscare or Reduced Motion */
+.av-boss-warning.is-toned-down .av-boss-warning-vignette {
+  display: none;
+}
+
+.av-boss-warning.is-toned-down .av-boss-warning-card,
+html.reduce-motion .av-boss-warning-card,
+html.reduce-flashing .av-boss-warning-vignette {
+  animation: none !important;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.72);
+}
+
+/* ── Bottom-Center Boss HUD Anchor ── */
+.av-boss-hud {
+  position: fixed;
+  left: 50%;
+  bottom: 16px;
+  width: min(680px, 72vw);
+  max-width: min(680px, 72vw);
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  transform: translateX(-50%) translateY(var(--av-boss-drawer-lift, 0px));
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease-out;
+  pointer-events: none;
+}
+
+/* Automatic mobile drawer avoidance hooks (integrates with JS or CSS state) */
+.av-boss-hud[data-drawer-open="true"],
+body.wd-drawer-open .av-boss-hud,
+html.wd-drawer-open .av-boss-hud,
+.wd-hud.drawer-open .av-boss-hud,
+.wd-battle.drawer-open .av-boss-hud {
+  transform: translateX(-50%) translateY(var(--av-boss-drawer-lift, -220px));
+}
+
+html.reduce-motion .av-boss-hud {
+  transition: none !important;
+}
+
+/* ── Boss Subtitle Toast (directly above bottom health bar) ── */
+.av-boss-subtitle-toast {
+  align-self: center;
+  max-width: min(620px, 100%);
+  padding: 8px 14px;
+  border: 1px solid rgba(201, 162, 92, 0.36);
+  background: rgba(12, 9, 7, var(--av-subtitle-bg-alpha, 0.84));
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.72);
+  text-align: center;
+  opacity: 0;
+  transform: translateY(6px);
+  transition: opacity 180ms ease-out, transform 180ms ease-out;
+  pointer-events: none;
+}
+
+.av-boss-subtitle-toast.is-visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.av-boss-subtitle-toast.is-hidden {
+  display: none;
+}
+
+.av-boss-subtitle-speaker {
+  display: block;
+  font-size: 10px;
+  letter-spacing: 0.18em;
+  color: #e8c184;
+  text-transform: uppercase;
+  margin-bottom: 2px;
+}
+
+.av-boss-subtitle-text {
+  margin: 0;
+  font-family: var(--font-body, Georgia, serif);
+  font-size: 15px;
+  line-height: 1.35;
+  color: #f3e8d2;
+}
+
+.av-boss-subtitle-toast[data-subtitle-size="small"] .av-boss-subtitle-text { font-size: 12.5px; }
+.av-boss-subtitle-toast[data-subtitle-size="normal"] .av-boss-subtitle-text { font-size: 15px; }
+.av-boss-subtitle-toast[data-subtitle-size="large"] .av-boss-subtitle-text { font-size: 18px; }
+.av-boss-subtitle-toast[data-subtitle-size="xlarge"] .av-boss-subtitle-text { font-size: 21px; }
+
+.av-boss-subtitle-toast[data-anti-jumpscare="true"],
+html.reduce-motion .av-boss-subtitle-toast {
+  transition: opacity 120ms linear;
+  transform: none;
+}
+
+/* ── Wave Preview Strip Helper ── */
+.av-wave-preview {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 10px;
+  border: 1px solid rgba(201, 162, 92, 0.28);
+  background: rgba(11, 10, 8, 0.86);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.6);
+  pointer-events: auto;
+}
+
+.av-wave-preview.is-hidden {
+  display: none;
+}
+
+.av-wave-preview-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.av-wave-preview-title {
+  font-size: 9px;
+  letter-spacing: 0.16em;
+  color: #e8c184;
+  text-transform: uppercase;
+}
+
+.av-wave-preview-mobs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.av-wave-mob-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(26, 21, 16, 0.86);
+  font-size: 10px;
+  color: #e9dcc2;
+}
+
+.av-wave-mob-tag {
+  padding: 1px 4px;
+  font-size: 8px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  border: 1px solid rgba(201, 162, 92, 0.35);
+  color: #d9c39d;
+}
+
+.av-wave-mob-tag.tag-armored { color: #c7d4e2; border-color: rgba(159, 176, 189, 0.5); }
+.av-wave-mob-tag.tag-stealth { color: #c7a6ff; border-color: rgba(179, 146, 255, 0.45); }
+.av-wave-mob-tag.tag-air { color: #8ad8ff; border-color: rgba(122, 200, 232, 0.5); }
+.av-wave-mob-tag.tag-boss { color: #ff9c7d; border-color: rgba(224, 85, 59, 0.65); background: rgba(120, 28, 24, 0.35); }
+
+.av-wave-early-btn {
+  flex: 0 0 auto;
+  padding: 6px 10px;
+  border: 1px solid rgba(232, 193, 132, 0.55);
+  background: linear-gradient(180deg, rgba(72, 49, 24, 0.92), rgba(40, 26, 12, 0.94));
+  color: #f4dfba;
+  font-family: inherit;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.av-wave-early-btn:hover:not(:disabled) {
+  border-color: #f4d397;
+  filter: brightness(1.1);
+}
+
+.av-wave-early-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* ── Multi-Boss Stack (up to 3 bars; secondary compacted above primary) ── */
+.av-boss-slots {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.av-boss-slots.is-hidden {
+  display: none;
+}
+
+.av-boss-card {
+  position: relative;
+  padding: 9px 12px 8px;
+  border: 1px solid rgba(201, 162, 92, 0.44);
+  background: linear-gradient(180deg, rgba(20, 14, 11, 0.93), rgba(10, 7, 6, 0.95));
+  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.78);
+  transition: opacity 400ms ease-out, transform 400ms ease-out;
+}
+
+.av-boss-card.is-secondary {
+  padding: 5px 10px 6px;
+  width: 88%;
+  align-self: center;
+  border-color: rgba(201, 162, 92, 0.3);
+  background: linear-gradient(180deg, rgba(18, 12, 10, 0.88), rgba(9, 6, 5, 0.9));
+}
+
+.av-boss-card.is-defeated {
+  opacity: 0;
+  transform: translateY(6px) scale(0.98);
+  border-color: rgba(255, 198, 110, 0.65);
+  box-shadow: 0 0 24px rgba(208, 122, 53, 0.45);
+}
+
+/* Header Strip */
+.av-boss-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.av-boss-card.is-secondary .av-boss-header {
+  margin-bottom: 4px;
+}
+
+.av-boss-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.av-boss-sigil {
+  width: 28px;
+  height: 28px;
+  flex: 0 0 28px;
+  display: grid;
+  place-items: center;
+  border: 1px solid rgba(201, 162, 92, 0.5);
+  background: radial-gradient(circle at 50% 35%, rgba(168, 50, 50, 0.4), rgba(14, 9, 8, 0.95));
+  color: var(--av-boss-accent, #f0c27b);
+  font-size: 14px;
+  overflow: hidden;
+}
+
+.av-boss-card.is-secondary .av-boss-sigil {
+  width: 22px;
+  height: 22px;
+  flex-basis: 22px;
+  font-size: 11px;
+}
+
+.av-boss-sigil img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.av-boss-identity {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.av-boss-name {
+  font-size: clamp(11px, 1.35vw, 15px);
+  letter-spacing: 0.14em;
+  color: #f3e1be;
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.av-boss-card.is-secondary .av-boss-name {
+  font-size: 11px;
+}
+
+.av-boss-epithet {
+  font-family: var(--font-body, Georgia, serif);
+  font-style: italic;
+  font-size: 12px;
+  color: #bfa987;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.av-boss-card.is-secondary .av-boss-epithet {
+  display: none;
+}
+
+.av-boss-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+.av-boss-statuses {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.av-boss-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 5px;
+  font-size: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(18, 15, 14, 0.88);
+  color: #ebd9bd;
+}
+
+.av-boss-status.status-armor_shred { color: #f0b875; border-color: rgba(240, 184, 117, 0.5); }
+.av-boss-status.status-burn { color: #ff8e5c; border-color: rgba(255, 118, 66, 0.55); }
+.av-boss-status.status-chill { color: #8adfff; border-color: rgba(122, 200, 232, 0.55); }
+.av-boss-status.status-enraged { color: #ff6e6e; border-color: rgba(255, 92, 92, 0.65); background: rgba(96, 18, 18, 0.55); }
+
+.av-boss-difficulty {
+  padding: 2px 6px;
+  font-size: 8px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  border: 1px solid rgba(201, 162, 92, 0.4);
+  background: rgba(34, 24, 15, 0.85);
+  color: #e6c68f;
+}
+
+/* Dual-Layer Health Track + Shield + Phase Pips */
+.av-boss-track {
+  position: relative;
+  height: 13px;
+  background: linear-gradient(180deg, #1b0c0a, #090504);
+  border: 1px solid rgba(201, 162, 92, 0.45);
+  overflow: hidden;
+}
+
+.av-boss-card.is-secondary .av-boss-track {
+  height: 9px;
+}
+
+.av-boss-fill-trail {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 100%;
+  background: linear-gradient(90deg, #b8741c, #f2be5c 65%, #ffe094);
+  transition: width 350ms cubic-bezier(0.22, 1, 0.36, 1);
+  z-index: 1;
+}
+
+.av-boss-fill-hp {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 100%;
+  background: linear-gradient(180deg, #d84b3e 0%, #9b2220 52%, #591111 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 210, 175, 0.25);
+  z-index: 2;
+}
+
+.av-boss-fill-shield {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 0%;
+  background: linear-gradient(90deg, rgba(105, 226, 255, 0.36), rgba(175, 245, 255, 0.58));
+  border-right: 1px solid rgba(196, 248, 255, 0.85);
+  transition: width 140ms linear;
+  z-index: 3;
+}
+
+.av-boss-pip {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  transform: translateX(-1px);
+  background: rgba(246, 225, 186, 0.72);
+  box-shadow: 0 0 4px rgba(0, 0, 0, 0.8);
+  z-index: 4;
+}
+
+.av-boss-pip.is-crossed {
+  background: rgba(255, 150, 96, 0.45);
+}
+
+.av-boss-pip.is-flashing {
+  background: #fff6d6;
+  box-shadow: 0 0 10px 2px rgba(255, 200, 110, 0.95);
+  animation: avBossPipFlash 460ms ease-out 1;
+}
+
+/* Numeric Readout */
+.av-boss-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 4px;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  color: #d6c3a4;
+}
+
+.av-boss-card.is-secondary .av-boss-footer {
+  margin-top: 2px;
+  font-size: 9px;
+}
+
+.av-boss-readout {
+  font-variant-numeric: tabular-nums;
+}
+
+.av-boss-shield-readout {
+  color: #8ee7ff;
+  margin-left: 6px;
+}
+
+.av-boss-phase-readout {
+  color: #f0b575;
+  text-transform: uppercase;
+}
+
+/* High contrast & reduced motion overrides */
+html.high-contrast .av-boss-fill-hp {
+  background: #ff3b30;
+}
+
+html.high-contrast .av-boss-fill-trail {
+  background: #ffd60a;
+}
+
+html.high-contrast .av-boss-card {
+  border-width: 2px;
+  border-color: #f6e7c9;
+  background: #000;
+}
+
+html.reduce-motion .av-boss-card,
+html.reduce-motion .av-boss-fill-trail,
+html.reduce-motion .av-boss-fill-shield,
+html.reduce-motion .av-boss-pip.is-flashing {
+  transition: none !important;
+  animation: none !important;
+}
+
+/* ── Mobile Portrait (390x844 and narrow viewports) ── */
+@media (max-width: 640px) {
+  .av-boss-hud {
+    bottom: 12px;
+    width: calc(100vw - 20px);
+    max-width: calc(100vw - 20px);
+    gap: 6px;
+  }
+
+  .av-boss-hud[data-drawer-open="true"],
+  body.wd-drawer-open .av-boss-hud,
+  html.wd-drawer-open .av-boss-hud,
+  .wd-hud.drawer-open .av-boss-hud,
+  .wd-battle.drawer-open .av-boss-hud {
+    transform: translateX(-50%) translateY(var(--av-boss-drawer-lift, -240px));
+  }
+
+  .av-boss-card.is-secondary {
+    width: 94%;
+  }
+
+  .av-boss-epithet {
+    display: none;
+  }
+
+  .av-wave-preview {
+    flex-wrap: wrap;
+    padding: 5px 8px;
+  }
+}
+
+@keyframes avBossVignettePulse {
+  0% { opacity: 0; }
+  25% { opacity: 1; }
+  75% { opacity: 0.78; }
+  100% { opacity: 0; }
+}
+
+@keyframes avBossBannerIn {
+  0% { opacity: 0; transform: scale(0.96); }
+  18% { opacity: 1; transform: scale(1); }
+  82% { opacity: 1; transform: scale(1); }
+  100% { opacity: 0; transform: scale(1.01); }
+}
+
+@keyframes avBossPipFlash {
+  0% { transform: translateX(-1px) scaleY(1.4); }
+  100% { transform: translateX(-1px) scaleY(1); }
+}
